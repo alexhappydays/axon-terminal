@@ -1,0 +1,116 @@
+# AXON Terminal
+
+AXON is a desktop market-intelligence and research terminal for crypto and US stocks, with AI agents that research the market and trade **on paper only**.
+
+> **Paper trading only. Not financial advice.**
+> AXON has no live-trading code. Every order is simulated inside the app, and no order is ever sent to an exchange or broker.
+> Simulated results are not real results, and past or simulated performance says nothing about the future. You alone are responsible for any decision you make.
+
+## What it does
+
+### Crypto (CRYPTO mode)
+
+- Live charts from Hyperliquid, Coinbase, Kraken and Binance.US, with drawings and indicators.
+- Order-book liquidity heatmap, footprint charts and order flow.
+- Funding rates, whale positions, correlations and an on-chain view.
+- A news and macro calendar.
+
+### US stocks (STOCKS mode)
+
+- **Data:** US market session, benchmark ETF proxies, market movers and a stock watchlist, from Alpaca's free plan, which covers the IEX exchange only.
+- **Company research:** from the SEC's public EDGAR service, covering the profile, financial statements and filings.
+- **Practice trading:** a separate stock paper book.
+
+### Global (GLOBAL mode)
+
+Market sessions plus stock and crypto context side by side.
+
+### AI agents
+
+Market, news, quant, technical, on-chain, risk, execution and research agents, plus an orchestrator. They run on the Claude API with **your own** key.
+
+### Research
+
+A backtester, walk-forward strategy evolution, a prediction model, agent memory, and CME history downloads (Databento, pay-per-download).
+
+### Risk controls
+
+Position and loss limits, a kill switch, feed-outage handling and an audit log.
+
+### Status and data sources
+
+Each panel shows where its data comes from and how old it is. Data AXON has no source for is shown as unavailable, never invented.
+
+What is built and what is not is tracked in [`docs/axon-equities-progress.md`](docs/axon-equities-progress.md).
+
+## Requirements
+
+- **Windows 10 or 11.** That is the platform it is developed and tested on. Electron also runs on macOS and Linux, but those are untested.
+- **Node.js 20 or newer**, from [nodejs.org](https://nodejs.org). This is only needed to run from source.
+
+## Install and run
+
+```powershell
+git clone <this repository URL>
+cd axon-terminal
+npm install
+npm start
+```
+
+Other commands:
+
+- **Run the tests:** `npm test`
+- **Build a standalone Windows app:** `npm run package`. The output goes to `build\AXON Terminal-win32-x64\AXON Terminal.exe`.
+
+If a prebuilt download is attached to a release, it is not code-signed. Windows SmartScreen will warn you before it runs; choose "More info", then "Run anyway", only if you trust the source.
+
+## Keys: everyone uses their own
+
+AXON ships with no keys. Add yours in the app under **Settings › API keys**. Keys are encrypted with your Windows account (Electron `safeStorage`) and stored in your own data folder. They are never sent anywhere except the service they belong to.
+
+| Key | Needed for | Cost |
+|---|---|---|
+| Claude (Anthropic) API key | AI agents, briefings and research | Paid per use, billed by Anthropic to your account. Agents run on a schedule, so watch your usage. |
+| Alpaca key ID and secret | US stock prices, listing and movers | Free account at alpaca.markets (paper keys are fine) |
+| SEC EDGAR contact (your name and email) | Company profiles, financials and filings | Free. The SEC requires every program to identify itself, so it is sent only to sec.gov. |
+| Databento API key | CME futures history | You are charged only for downloads you confirm in the app |
+| Discord webhook, Telegram bot | Alerts | Free |
+| X bearer token, CryptoPanic token | Extra news sources | Optional |
+
+Crypto market data from the exchanges and CoinGecko needs no key.
+
+Follow the terms of every data provider you connect, and the rules where you live.
+
+## Where your data lives
+
+By default, AXON keeps settings, paper books, logs and caches in `%APPDATA%\AXON Terminal\data`. Nothing in that folder belongs in git.
+
+## Project layout
+
+| Path | Contents |
+|---|---|
+| `main.js`, `preload.js` | The Electron shell: windows, encrypted keys, IPC validation |
+| `engine/` | Market data, agents, risk, paper books, research. Runs in a separate process. |
+| `renderer/` | The user interface (plain ES modules, no framework) |
+| `test/` | `node:test` suites (`npm test`) |
+| `docs/` | Plans, data catalogue, risk policy, progress ledger |
+
+## Contributing
+
+Issues and pull requests are welcome. Please run `npm test` before opening a pull request, and never include keys, logs or files from your data folder.
+
+## Third-party software
+
+- **Charts:** [TradingView Lightweight Charts™](https://www.tradingview.com/lightweight-charts/), Copyright (c) TradingView, Inc. (https://www.tradingview.com/). Licensed under the Apache License 2.0. A copy is vendored at `renderer/vendor/lightweight-charts.mjs` with its licence header intact. Charts in the app show the TradingView attribution logo.
+- **Electron, ws, @anthropic-ai/sdk, fast-xml-parser, technicalindicators:** each under its own licence, installed by `npm install`.
+
+## License
+
+AXON Terminal is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE.md).
+
+- **Allowed:** using, studying, changing and sharing it for any non-commercial purpose. That covers personal use, learning, research, hobby projects, and community, charity or educational groups.
+- **Not allowed:** commercial use without separate written permission from the authors. That includes selling it, offering it as a paid service, and building it into a paid product.
+
+The full terms are in [LICENSE.md](LICENSE.md).
+
+Required Notice: Copyright (c) 2026 the AXON Terminal authors

@@ -1,0 +1,20 @@
+# Dependencies and build output (rebuilt with npm install / npm run package)
+node_modules/
+build/
+dist/
+release/
+out/
+
+# Local app data, logs, keys: never commit
+data/
+logs/
+*.log
+secrets.json
+.env
+.env.*
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: https://app.hyperliquid.xyz; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="color-scheme" content="dark">
+<title>AXON Terminal</title>
+<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="chart/chart.css">
+<link rel="stylesheet" href="views/views.css">
+</head>
+<body>
+
+<!-- Loading screen. Every status shown here comes from real 'boot' events sent by the engine. -->
+<div id="boot" role="status" aria-live="polite">
+  <div class="b-grid" aria-hidden="true"></div>
+  <canvas id="wcanvas" aria-hidden="true"></canvas>
+  <header class="b-top">
+    <span class="b-brand">AXON<i></i><em>TERMINAL</em></span>
+    <span class="b-title">Trading infrastructure initialisation</span>
+    <span class="b-meta"><span id="bEnv"></span><span id="bClock" class="num"></span></span>
+  </header>
+  <div class="b-center">
+    <div class="w-title" id="wtitle"></div>
+    <div class="w-sub" id="wsub"></div>
+  </div>
+  <section class="b-log" aria-label="Initialisation log">
+    <div class="b-h"><span>SYSTEM LOG</span><span id="bLogCount" class="num"></span></div>
+    <div class="b-lines" id="bLines"></div>
+  </section>
+  <section class="b-ready" aria-label="Readiness">
+    <div class="b-h"><span>READINESS</span><span id="bSummary" class="num"></span></div>
+    <div class="b-matrix" id="bMatrix"></div>
+    <div class="b-progress"><i id="bBar"></i></div>
+  </section>
+  <footer class="b-foot"><span id="bHint">Click or press any key to enter</span></footer>
+</div>
+
+<div id="app" class="hidden">
+  <header id="topbar"></header>
+  <main id="views">
+    <section class="view" id="view-terminal" aria-label="Terminal"></section>
+    <section class="view" id="view-markets" aria-label="Markets"></section>
+    <section class="view" id="view-onchain" aria-label="On-chain"></section>
+    <section class="view" id="view-agents" aria-label="Agents"></section>
+    <section class="view" id="view-portfolio" aria-label="Portfolio"></section>
+    <section class="view" id="view-research" aria-label="Research"></section>
+    <section class="view" id="view-settings" aria-label="Settings"></section>
+    <section class="view" id="view-equities" aria-label="Equities"></section>
+    <section class="view" id="view-global" aria-label="Global"></section>
+  </main>
+</div>
+
+<div id="overlay-root"></div>
+<div id="toasts" aria-live="polite"></div>
+
+<script type="module" src="boot.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
