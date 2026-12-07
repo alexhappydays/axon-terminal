@@ -370,3 +370,8 @@ canvas.vcv { display: block; width: 100%; height: 100%; }
 .mm-params label { display: grid; grid-template-columns: 1fr 90px 34px; align-items: center; gap: 6px; font: 10.5px var(--v-mono); color: var(--v-mut); }
 .mm-params input { width: 100%; }
 .mm-tabs button { height: 16px; }
+
+/* stock watchlist editor (built once; refreshes never touch it) */
+.st-wedit { padding: 6px 8px; border-top: 1px solid var(--v-line); }
+.st-wadd { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.st-wadd .mut { font: 10.5px var(--v-mono); }
