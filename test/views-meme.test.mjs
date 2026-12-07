@@ -35,3 +35,11 @@ test('view is registered in the shell: module list, CRYPTO mode, command line', 
   assert.match(fs.readFileSync(new URL('../renderer/ui/mode.js', import.meta.url), 'utf8'), /meme: 'CRYPTO'/);
   assert.match(fs.readFileSync(new URL('../renderer/ui/keys.js', import.meta.url), 'utf8'), /code: 'MEME'/);
 });
+
+test('every registered view module has its container in index.html (regression: MEME view not available)', () => {
+  const app = fs.readFileSync(new URL('../renderer/app.js', import.meta.url), 'utf8');
+  const html = fs.readFileSync(new URL('../renderer/index.html', import.meta.url), 'utf8');
+  const ids = [...app.matchAll(/\['([a-z]+)', '\.\/views\//g)].map((m) => m[1]);
+  assert.ok(ids.includes('meme'));
+  for (const id of ids) assert.match(html, new RegExp(`id="view-${id}"`), `index.html is missing <section id="view-${id}">`);
+});
