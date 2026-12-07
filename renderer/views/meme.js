@@ -146,7 +146,7 @@ function render() {
     td(fmtChg(c.sinceLaunch), signCls(c.sinceLaunch)), td(c.bs == null ? '—' : c.bs.toFixed(2), c.bs >= 1 ? 'up' : 'dn'), td(c.h1Buys == null ? '—' : String(c.h1Buys)), td(fmtUsdShort(c.liq)), td(c.ageMin == null ? '—' : fmtDur(c.ageMin * 60000), 'dim'), td(fmtAgo(c.t, now), 'dim')))
     : [h('tr', h('td.wrap.dim', { colspan: cols.length }, S.running ? 'Discovering tokens… Zero signals is normal: every filter and safety check must pass.' : 'Desk stopped. Press START to scan (paper mode places no real orders).'))]));
   mountKids(E.scanT, head, tb);
-  E.scan.meta.textContent = `DexScreener · best SOL/USDC pair · ${S.quarantined} malformed records dropped`;
+  E.scan.meta.textContent = `DexScreener · best SOL/USDC pair · ${S.quarantined} malformed records dropped · not affiliated with Axiom`;
   // ---- detail
   const c = S.candidates.find((x) => x.mint === V.sel) || S.candidates[0];
   if (c) {

@@ -1,4 +1,4 @@
-// Loading screen: AXON's data-strings welcome over an infrastructure-initialisation console.
+// Loading screen: AXIOM's data-strings welcome over an infrastructure-initialisation console.
 // Every log line, lamp and count on this screen is driven by real events:
 //   'boot'      { step, status: 'pending'|'ok'|'warn'|'fail', detail, t? }  from the engine
 //   'bootlocal' same shape, from the renderer itself (snapshot load, view modules, charts)
@@ -112,9 +112,9 @@ function renderMatrix() {
   bar.className = c.fail ? 'fail' : c.warn ? 'warn' : '';
   const sub = $('wsub');
   if (sub) {
-    sub.textContent = !c.total ? 'AXON TERMINAL · AWAITING ENGINE TELEMETRY'
-      : c.pending ? `AXON TERMINAL · INITIALISING ${done}/${c.total}`
-        : c.fail ? `AXON TERMINAL · DEGRADED · ${c.fail} FAILED` : `AXON TERMINAL · ${done}/${c.total} SYSTEMS REPORTED`;
+    sub.textContent = !c.total ? 'AXIOM TERMINAL · AWAITING ENGINE TELEMETRY'
+      : c.pending ? `AXIOM TERMINAL · INITIALISING ${done}/${c.total}`
+        : c.fail ? `AXIOM TERMINAL · DEGRADED · ${c.fail} FAILED` : `AXIOM TERMINAL · ${done}/${c.total} SYSTEMS REPORTED`;
     sub.classList.add('in');
   }
 }

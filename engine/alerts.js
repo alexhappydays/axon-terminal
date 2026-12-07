@@ -13,7 +13,7 @@ const KINDS = ['desktop', 'trade', 'stop', 'news', 'risk', 'whale', 'briefing', 
 const THROTTLED = { news: 90e3, whale: 90e3 };
 const DISCORD_RE = /^https:\/\/(discord|discordapp)\.com\/api\/webhooks\/\d+\/[\w-]+$/;
 const KEY_RE = /^(hl|cb|kr|bus|us):[A-Za-z0-9./:_-]{1,40}$/;
-const FOOTER = 'AXON Terminal · paper trading, simulated money · not financial advice';
+const FOOTER = 'AXIOM Terminal · paper trading, simulated money · not financial advice';
 
 // ---- trade card formatting (pure; tested)
 const px = (n) => (Number.isFinite(n) && n > 0 ? String(+n.toPrecision(6)) : 'n/a');
@@ -137,7 +137,7 @@ class Alerts {
     if (a.desktop !== false && typeof this.notify === 'function') {
       try { this.notify(title, body); sent.push('desktop'); this.mark('desktop', null); } catch (e) { this.mark('desktop', e); }
     }
-    const text = `AXON · ${title}${body ? '\n' + body : ''}`;
+    const text = `AXIOM · ${title}${body ? '\n' + body : ''}`;
     const sec = this.secrets();
     if (sec.telegram && s.tgChat) {
       if (!/^-?\d{3,20}$|^@[A-Za-z0-9_]{4,40}$/.test(String(s.tgChat))) this.mark('telegram', new Error('Telegram chat id is not a numeric id or @channel name'));
@@ -195,7 +195,7 @@ class Alerts {
     const sec = this.secrets();
     if (!sec.discord) return { ok: false, error: 'No Discord webhook URL is saved. Add it under API keys first.' };
     if (!DISCORD_RE.test(sec.discord)) return { ok: false, error: 'The saved Discord webhook URL is not a discord.com/api/webhooks/... URL.' };
-    const err = await this.post('discord', sec.discord, { embeds: [{ title: 'AXON Terminal is connected', description: 'This is a test post. Paper trades opened and closed by the lead desk will appear here. They are simulated: no real money is traded.', color: 0x5865f2, footer: { text: FOOTER }, timestamp: new Date(this.now()).toISOString() }], allowed_mentions: { parse: [] } });
+    const err = await this.post('discord', sec.discord, { embeds: [{ title: 'AXIOM Terminal is connected', description: 'This is a test post. Paper trades opened and closed by the lead desk will appear here. They are simulated: no real money is traded.', color: 0x5865f2, footer: { text: FOOTER }, timestamp: new Date(this.now()).toISOString() }], allowed_mentions: { parse: [] } });
     return err ? { ok: false, error: this.scrub(err.message || err) } : { ok: true };
   }
 

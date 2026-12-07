@@ -8,7 +8,7 @@
 // Honesty rules for the numbers:
 // - Missing stays missing. Nothing is zero-filled.
 // - Values are the latest filed (restated) figure; the first reported value is kept when it differs.
-// - Anything AXON computes rather than reads from a filing is marked derived and says how
+// - Anything AXIOM computes rather than reads from a filing is marked derived and says how
 //   (a Q4 from FY − Q1 − Q2 − Q3, a discrete quarter from year-to-date differences, free cash flow,
 //   margins). EPS is never derived: it is not additive across quarters.
 const fs = require('fs');
@@ -128,7 +128,7 @@ function annualSeries(facts, { kind = 'duration' } = {}) {
 }
 
 /**
- * Discrete quarters (80–100 day durations, any form). For additive concepts, AXON also derives
+ * Discrete quarters (80–100 day durations, any form). For additive concepts, AXIOM also derives
  * quarters the filings only give year-to-date (6M − 3M, 9M − 6M) and a missing Q4 as FY − Q1 − Q2 − Q3
  * when the three quarters exactly tile the fiscal year. Instants: every balance, deduped by date.
  */
@@ -406,7 +406,7 @@ class Edgar {
     const fcfExtra = (a, b) => ((a.derived || b.derived) ? { derived: true } : {});
     const fcfQ = combine(c.cfo.quarterly, c.capex.quarterly, (x, y) => x - y, fcfExtra);
     const derived = {
-      fcf: { annual: combine(c.cfo.annual, c.capex.annual, (x, y) => x - y), quarterly: fcfQ, ttm: ttm(fcfQ), method: 'CFO − capex (computed by AXON)' },
+      fcf: { annual: combine(c.cfo.annual, c.capex.annual, (x, y) => x - y), quarterly: fcfQ, ttm: ttm(fcfQ), method: 'CFO − capex (computed by AXIOM)' },
     };
     const ratio = (x, y) => (y ? x / y : NaN);
     for (const [name, num] of [['grossMargin', 'grossProfit'], ['operatingMargin', 'operatingIncome'], ['netMargin', 'netIncome']]) {
@@ -414,11 +414,11 @@ class Edgar {
       derived[name] = {
         annual: combine(c[num].annual, c.revenue.annual, ratio), quarterly: combine(c[num].quarterly, c.revenue.quarterly, ratio),
         ttm: tn && tr && tn.value != null && tr.value != null && tn.start === tr.start && tn.end === tr.end && tr.value ? { start: tr.start, end: tr.end, value: tn.value / tr.value } : null,
-        method: `${c[num].label} ÷ revenue for the same period (computed by AXON)`,
+        method: `${c[num].label} ÷ revenue for the same period (computed by AXIOM)`,
       };
     }
     if (isFinancial) notes.unshift(`Financial institution (SIC ${sic}): gross margin and free cash flow may not be meaningful.`);
-    if (Object.values(c).some((x) => x.quarterly.some((p) => p.derived))) notes.push('Quarters marked derived are computed by AXON from the annual or year-to-date figures (method on each point); EPS is never derived.');
+    if (Object.values(c).some((x) => x.quarterly.some((p) => p.derived))) notes.push('Quarters marked derived are computed by AXIOM from the annual or year-to-date figures (method on each point); EPS is never derived.');
     if (r.stale) notes.push(`Showing cached data from ${new Date(r.fetchedAt).toISOString()}: ${r.error}`);
     const out = { cik, name: r.data.entityName || null, currency: 'USD', isFinancial, source: { url: r.url, fetchedAt: r.fetchedAt }, concepts, derived, notes };
     if (r.stale) { out.stale = true; out.error = r.error; }

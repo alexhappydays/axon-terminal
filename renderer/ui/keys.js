@@ -235,7 +235,7 @@ let cmdEl = null, inputEl = null, listEl = null, sugg = [], cur = 0, history = [
 function buildCmd() {
   inputEl = h('input.cmd-in', { type: 'text', spellcheck: 'false', autocomplete: 'off', 'aria-label': 'Command line', placeholder: 'Symbol (BTC, ETH CB) or command (HM, FUND, TF 1h, WS name, KILL, HELP)' });
   listEl = h('div.cmd-list', { role: 'listbox' });
-  cmdEl = h('div.cmd.hidden', { role: 'dialog', 'aria-label': 'Command line' }, h('div.cmd-row', h('span.cmd-p', 'AXON>'), inputEl, h('span.cmd-k', 'ENTER run · ↑↓ pick · ESC close')), listEl);
+  cmdEl = h('div.cmd.hidden', { role: 'dialog', 'aria-label': 'Command line' }, h('div.cmd-row', h('span.cmd-p', 'AXIOM>'), inputEl, h('span.cmd-k', 'ENTER run · ↑↓ pick · ESC close')), listEl);
   (document.getElementById('overlay-root') || document.body).appendChild(cmdEl);
   inputEl.addEventListener('input', () => { hIdx = -1; suggest(); });
   inputEl.addEventListener('keydown', onCmdKey);

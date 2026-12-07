@@ -95,7 +95,7 @@ Transactions are signed with node:crypto ed25519 (`engine/solana/signer.js`, no 
 
 - DexScreener (discovery: token profiles and boosts; pairs by token), Jupiter Swap V2 `/order` and `/execute` (`api.jup.ag/swap/v2`, keyless at about 0.5 req/s or with your key), and your Solana RPC.
 - Assumption to verify on first run: Jupiter's `priceImpact` is read as a percent. Risk does not depend on it alone; the round-trip check is unit-free.
-- Snapshots are written to `%APPDATA%\AXON Terminal\data\solana\snap-YYYY-MM-DD.jsonl` with 14-day retention, so a replay backtester can be built on real data.
+- Snapshots are written to `%APPDATA%\AXIOM Terminal\data\solana\snap-YYYY-MM-DD.jsonl` with 14-day retention, so a replay backtester can be built on real data.
 - Not yet built: a replay backtester for this desk, token-account rent reclaim after exits, Jito tips, wallet-cluster and bundle detection (the strongest MELT feature group needs transaction-level data).
 - UK: unregulated crypto, with no FCA or FOS protection. Each swap is a disposal for HMRC.
 

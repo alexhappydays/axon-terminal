@@ -1,6 +1,8 @@
-# AXON Terminal
+# AXIOM Terminal
 
-AXON is a desktop market-intelligence and research terminal for crypto and US stocks, with AI agents that research the market and trade **on paper**.
+> **Not affiliated with Axiom.** This is an independent, non-commercial fork of [shinxylmao/axon-terminal](https://github.com/shinxylmao/axon-terminal) (originally named AXON Terminal), renamed AXIOM Terminal. It has no connection to, and is not endorsed by, Axiom Exchange / axiom.trade. Its memecoin desk trades the same public Solana markets directly through Jupiter; it does not use or access Axiom's platform.
+
+AXIOM is a desktop market-intelligence and research terminal for crypto and US stocks, with AI agents that research the market and trade **on paper**.
 
 > **Paper trading by default. Not financial advice.**
 > Every perps, stock and agent order is simulated inside the app and never sent to an exchange or broker.
@@ -46,7 +48,7 @@ Position and loss limits, a kill switch, feed-outage handling and an audit log.
 
 ### Status and data sources
 
-Each panel shows where its data comes from and how old it is. Data AXON has no source for is shown as unavailable, never invented.
+Each panel shows where its data comes from and how old it is. Data AXIOM has no source for is shown as unavailable, never invented.
 
 What is built and what is not is tracked in [`docs/axon-equities-progress.md`](docs/axon-equities-progress.md).
 
@@ -67,13 +69,13 @@ npm start
 Other commands:
 
 - **Run the tests:** `npm test`
-- **Build a standalone Windows app:** `npm run package`. The output goes to `build\AXON Terminal-win32-x64\AXON Terminal.exe`.
+- **Build a standalone Windows app:** `npm run package`. The output goes to `build\AXIOM Terminal-win32-x64\AXIOM Terminal.exe`.
 
 If a prebuilt download is attached to a release, it is not code-signed. Windows SmartScreen will warn you before it runs; choose "More info", then "Run anyway", only if you trust the source.
 
 ## Keys: everyone uses their own
 
-AXON ships with no keys. Add yours in the app under **Settings › API keys**. Keys are encrypted with your Windows account (Electron `safeStorage`) and stored in your own data folder. They are never sent anywhere except the service they belong to.
+AXIOM ships with no keys. Add yours in the app under **Settings › API keys**. Keys are encrypted with your Windows account (Electron `safeStorage`) and stored in your own data folder. They are never sent anywhere except the service they belong to.
 
 | Key | Needed for | Cost |
 |---|---|---|
@@ -93,7 +95,7 @@ Follow the terms of every data provider you connect, and the rules where you liv
 
 ## Where your data lives
 
-By default, AXON keeps settings, paper books, logs and caches in `%APPDATA%\AXON Terminal\data`. Nothing in that folder belongs in git.
+By default, AXIOM keeps settings, paper books, logs and caches in `%APPDATA%\AXIOM Terminal\data`. Nothing in that folder belongs in git.
 
 ## Project layout
 
@@ -116,7 +118,7 @@ Issues and pull requests are welcome. Please run `npm test` before opening a pul
 
 ## License
 
-AXON Terminal is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE.md).
+AXIOM Terminal is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE.md).
 
 - **Allowed:** using, studying, changing and sharing it for any non-commercial purpose. That covers personal use, learning, research, hobby projects, and community, charity or educational groups.
 - **Not allowed:** commercial use without separate written permission from the authors. That includes selling it, offering it as a paid service, and building it into a paid product.

@@ -65,7 +65,7 @@ test('REL-2: the top bar reports unsaved files from the risk view for as long as
   const p = saveProblem(view());
   assert.deepEqual(p.names, ['control']);
   assert.equal(p.killUnsaved, true);
-  assert.match(p.text, /^NOT SAVED: AXON could not write control\.json to disk \(EPERM/);
+  assert.match(p.text, /^NOT SAVED: AXIOM could not write control\.json to disk \(EPERM/);
   assert.match(p.text, /kill switch and pause state are lost if the app closes/);
   // Another file failing changes the key (so the notice is shown again), and is named.
   const two = saveProblem({ control: { persisted: true }, store: { unsaved: [{ name: 'settings', t: 1, error: 'ENOSPC' }, { name: 'alerts', t: 2, error: 'ENOSPC' }] } });

@@ -9,7 +9,7 @@ const { StockPaper, SYM_RE } = require('./paper');
 const uscal = require('../market/uscal');
 const { SecurityMaster } = require('./secmaster');
 
-// Context strip: labelled ETF proxies (index levels themselves are licensed data AXON does not have).
+// Context strip: labelled ETF proxies (index levels themselves are licensed data AXIOM does not have).
 const PROXIES = [
   ['SPY', 'S&P 500 (ETF proxy)'], ['QQQ', 'Nasdaq-100 (ETF proxy)'], ['DIA', 'Dow 30 (ETF proxy)'], ['IWM', 'Russell 2000 (ETF proxy)'],
   ['TLT', '20y+ Treasuries (ETF proxy)'], ['GLD', 'Gold (ETF proxy)'], ['USO', 'Crude oil (ETF proxy)'], ['UUP', 'US dollar (ETF proxy)'],

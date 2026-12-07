@@ -1,4 +1,4 @@
-// AXON chart panel on TradingView Lightweight Charts 5.3.
+// AXIOM chart panel on TradingView Lightweight Charts 5.3.
 //
 //   const panel = createChart(container, { dataSource, id, linkGroup, onState });
 //   panel.setSymbol('hl:BTC'); panel.setTimeframe('1m'); panel.addIndicator({ type: 'rsi' });

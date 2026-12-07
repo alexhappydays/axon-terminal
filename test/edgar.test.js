@@ -257,7 +257,7 @@ test('financials: concepts, instants, margins only on matching periods, FCF, not
   assert.deepEqual(fin.derived.fcf.annual.map((p) => p.value), [450]);
   assert.deepEqual(fin.derived.fcf.quarterly.map((p) => p.value), [90, 110, 100, 150]);
   assert.equal(fin.derived.fcf.ttm.value, 450);
-  assert.match(fin.derived.fcf.method, /computed by AXON/);
+  assert.match(fin.derived.fcf.method, /computed by AXIOM/);
   const cash = fin.concepts.cash;
   assert.deepEqual(cash.annual.map((p) => [p.end, p.value]), [['2023-12-31', 50], ['2024-12-31', 70]]);
   assert.deepEqual(cash.quarterly.map((p) => p.end), ['2023-12-31', '2024-03-31', '2024-12-31']);

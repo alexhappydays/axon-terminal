@@ -1,4 +1,4 @@
-# AXON acceptance matrix
+# AXIOM acceptance matrix
 
 PASS = verified by automated test and/or a live run on this machine. Not yet = not built.
 

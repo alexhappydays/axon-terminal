@@ -1,5 +1,5 @@
 'use strict';
-// AXON engine core. Composes every engine module, runs the risk loop and the housekeeping
+// AXIOM engine core. Composes every engine module, runs the risk loop and the housekeeping
 // timers, builds the agent context, loads the nine agent modules, and answers the invoke channels
 // (engine/ipc.js). It runs inside an Electron utilityProcess (engine/host.js) and in plain Node
 // (tests): nothing here touches Electron.
@@ -398,7 +398,7 @@ class Engine extends EventEmitter {
       // REL-3: a file that could not be READ (corrupt on load) is not a failed save.
       const load = !!(e && e.kind === 'load');
       this.log('error', `could not ${load ? 'read' : 'save'} ${name}: ${String(e && e.message || e).slice(0, 160)}`);
-      if (Date.now() - this.lastStoreAlert > 10 * MIN) { this.lastStoreAlert = Date.now(); this.alerts && this.alerts.send('risk', load ? 'Unreadable file' : 'Save failed', load ? `AXON could not read ${name}; the damaged file was kept aside (see the system log).` : `AXON could not save ${name} to disk.`); }
+      if (Date.now() - this.lastStoreAlert > 10 * MIN) { this.lastStoreAlert = Date.now(); this.alerts && this.alerts.send('risk', load ? 'Unreadable file' : 'Save failed', load ? `AXIOM could not read ${name}; the damaged file was kept aside (see the system log).` : `AXIOM could not save ${name} to disk.`); }
       // REL-2: the window shows unsaved files (risk view -> store.unsaved), not only the SYSTEM LOG.
       if (this.risk) this.push('risk', () => this.riskView());
     };
@@ -431,7 +431,7 @@ class Engine extends EventEmitter {
     // the User-Agent carries the contact the user entered (SEC fair-access rule); without it EDGAR stays off.
     this.edgar = new (require('./stocks/edgar').Edgar)({
       dir: require('path').join(this.dataDir || this.store.dir || '.', 'edgar'),
-      getUserAgent: () => { const c = this.secretsMap.secContact; return c ? `AXON-Terminal ${String(c).trim()}` : null; },
+      getUserAgent: () => { const c = this.secretsMap.secContact; return c ? `AXIOM-Terminal ${String(c).trim()}` : null; },
       log: (lvl, msg) => this.log(lvl, msg),
     });
     this.stocks = new (require('./stocks/desk').StockDesk)({ store: this.store, hub: this.hub, edgar: this.edgar, getKeys: () => ({ key: this.secretsMap.alpacaKey, secret: this.secretsMap.alpacaSecret }), killed: () => !!this.control.killed, log: (lvl, msg) => this.log(lvl, msg), audit: (what, d) => { if (this.audit) this.audit.write('decision', { what, ...d }); } });
@@ -591,7 +591,7 @@ class Engine extends EventEmitter {
     this.control.on('kill', (e) => {
       this.alerts.send('risk', 'Kill switch tripped', `${e.reason} (by ${e.by})`);
       // A06 publishes kill trips as 'risk' Intel items; without it the core does.
-      if (!this.agentMods.risk) this.intel.add({ id: `risk:kill:${e.t}`, t: e.t, kind: 'risk', title: `Kill switch tripped: ${e.reason}`, assets: [], severity: 'high', source: 'AXON risk engine', observed: true, agent: 'A06' });
+      if (!this.agentMods.risk) this.intel.add({ id: `risk:kill:${e.t}`, t: e.t, kind: 'risk', title: `Kill switch tripped: ${e.reason}`, assets: [], severity: 'high', source: 'AXIOM risk engine', observed: true, agent: 'A06' });
     });
     // TRD-V6: a sandbox book frozen by the drawdown limit is announced, not silent.
     this.control.on('ddhalt', (e) => {
@@ -952,7 +952,7 @@ class Engine extends EventEmitter {
   }
 
   // ---------------------------------------------------------------- new listings
-  // Perps that appear in Hyperliquid meta after the first run. The time is when AXON first saw the
+  // Perps that appear in Hyperliquid meta after the first run. The time is when AXIOM first saw the
   // listing (Hyperliquid meta has no listing date), and the item says so (audit MD-5).
   trackListings() {
     const perps = this.hub.registry.perps().map((p) => p.coin);

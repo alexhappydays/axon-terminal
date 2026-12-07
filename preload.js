@@ -1,4 +1,4 @@
-// AXON preload (sandboxed, context-isolated). Exposes exactly:
+// AXIOM preload (sandboxed, context-isolated). Exposes exactly:
 //   window.axon = { invoke(channel, arg), on(fn) }
 // invoke() goes renderer -> main ('axon' IPC: sender check, allowlist, argument validation) -> engine.
 // on(fn) receives { type, data } from the engine's MessagePort (high-frequency push events) and

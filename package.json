@@ -1,6 +1,6 @@
 {
   "name": "axon-terminal",
-  "productName": "AXON Terminal",
+  "productName": "AXIOM Terminal",
   "version": "0.1.0",
   "description": "Crypto and US-stock market-intelligence and research terminal with AI agents. Paper trading by default; gated live mode only on the Solana memecoin desk.",
   "main": "main.js",

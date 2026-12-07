@@ -1,6 +1,6 @@
 'use strict';
 // Engine host: the Electron utilityProcess entry (main starts it with
-// utilityProcess.fork('engine/host.js', [], { serviceName: 'AXON Engine', stdio: 'pipe' })).
+// utilityProcess.fork('engine/host.js', [], { serviceName: 'AXIOM Engine', stdio: 'pipe' })).
 //
 // Protocol over process.parentPort (fixed; main implements the other side):
 //   main -> engine  { k: 'init', dataDir, secrets: { anthropic, x, cryptopanic, telegram, discord }, userName, env: { AXON_TEST? } }

@@ -1,4 +1,4 @@
-// Packages AXON Terminal for Windows x64 into build/ (never dist/ or release/, which hold the
+// Packages AXIOM Terminal for Windows x64 into build/ (never dist/ or release/, which hold the
 // user's existing builds), as an asar archive with an embedded integrity hash, then flips the
 // Electron fuses (scripts/fuses.js) and verifies them.
 //
@@ -12,7 +12,7 @@ const fuses = require('./fuses');
 
 const ROOT = path.join(__dirname, '..');
 const OUT_DIR = path.join(ROOT, 'build');
-const APP_NAME = 'AXON Terminal';
+const APP_NAME = 'AXIOM Terminal';
 
 // Paths are matched relative to the project root, with forward slashes and a leading '/'.
 const IGNORE = Object.freeze([

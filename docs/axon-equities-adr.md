@@ -1,4 +1,4 @@
-# AXON 2.0 equities: architecture decisions
+# AXIOM 2.0 equities: architecture decisions
 
 ## ADR-1: Stocks are a separate path that shares infrastructure, not models
 
@@ -55,12 +55,12 @@ Stock models, evaluation histories and execution policies are separate. Automati
 - The User-Agent is the user's own contact, stored encrypted as the secret `secContact`.
 - The contact is sent only to sec.gov and is never written to caches or logs.
 - Requests are spaced at least 150 ms apart.
-- Responses are cached: tickers for 24 h, submissions for 6 h, company facts for 24 h, trimmed to the concepts AXON uses.
+- Responses are cached: tickers for 24 h, submissions for 6 h, company facts for 24 h, trimmed to the concepts AXIOM uses.
 - When a fetch fails, the cached copy is served and marked stale.
 
 ## ADR-6: Derived numbers are marked
 
-AXON derives three kinds of value; each carries its method and is shown marked as derived:
+AXIOM derives three kinds of value; each carries its method and is shown marked as derived:
 
 - Q2 and Q3 from year-to-date cash-flow facts
 - Q4 as full year − Q1 − Q2 − Q3

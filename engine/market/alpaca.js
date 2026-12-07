@@ -1,5 +1,5 @@
 'use strict';
-// Alpaca market data for US stocks (REST client and stream-message parsing). Paper only: AXON never
+// Alpaca market data for US stocks (REST client and stream-message parsing). Paper only: AXIOM never
 // calls Alpaca's order endpoints.
 //
 // Free (Basic) plan facts that shape this module (docs.alpaca.markets, checked 2026-12-05):
@@ -21,13 +21,13 @@ const tsMs = (s) => {
   const t = Date.parse(String(s).replace(/(\.\d{3})\d+/, '$1'));
   return Number.isFinite(t) ? t : NaN;
 };
-/** Alpaca bar {t,o,h,l,c,v,n,vw} -> AXON bar {t,o,h,l,c,v,n,vw}; null if malformed. */
+/** Alpaca bar {t,o,h,l,c,v,n,vw} -> AXIOM bar {t,o,h,l,c,v,n,vw}; null if malformed. */
 function toBar(b) {
   const t = tsMs(b && b.t), o = +b.o, h = +b.h, l = +b.l, c = +b.c, v = +b.v;
   if (!Number.isFinite(t) || !(o > 0) || !(c > 0) || !(h >= l) || !(v >= 0)) return null;
   return { t, o, h, l, c, v, n: b.n != null ? +b.n : null, vw: b.vw != null ? +b.vw : null };
 }
-/** Stream trade {T:'t',S,i,x,p,s,c,t,z} -> AXON trade. Side is null: Alpaca does not report it. */
+/** Stream trade {T:'t',S,i,x,p,s,c,t,z} -> AXIOM trade. Side is null: Alpaca does not report it. */
 function toTrade(m) {
   const t = tsMs(m.t), p = +m.p, q = +m.s;
   if (!Number.isFinite(t) || !(p > 0) || !(q > 0)) return null;
@@ -108,7 +108,7 @@ class AlpacaClient {
 }
 
 /**
- * Alpaca screener (market-wide, computed by Alpaca, not by AXON): top movers and most active by volume.
+ * Alpaca screener (market-wide, computed by Alpaca, not by AXIOM): top movers and most active by volume.
  * Returns rows with Alpaca's own last_updated time. Errors propagate (the caller shows the reason).
  */
 AlpacaClient.prototype.movers = async function movers(top = 20) {

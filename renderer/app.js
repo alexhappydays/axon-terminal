@@ -1,4 +1,4 @@
-// AXON shell entry: wires the engine bridge, loads the first snapshot, registers the TERMINAL
+// AXIOM shell entry: wires the engine bridge, loads the first snapshot, registers the TERMINAL
 // workspace and the view modules, mounts the top bar and keyboard layer, restores the saved
 // workspace and tells the loading screen when the UI is ready. Progress is reported to the
 // loading screen as real 'bootlocal' steps.

@@ -1,4 +1,4 @@
-/* AXON chart panel. Everything is namespaced under .axc so it can be dropped into any panel. */
+/* AXIOM chart panel. Everything is namespaced under .axc so it can be dropped into any panel. */
 .axc, .axc-grid {
   --axc-bg: #000;
   --axc-panel: #07080a;

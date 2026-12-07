@@ -1,4 +1,4 @@
-/* AXON views (Markets, On-chain, AI Command Center, Portfolio, Research, Settings).
+/* AXIOM views (Markets, On-chain, AI Command Center, Portfolio, Research, Settings).
    Terminal look: near-black, amber panel titles, hairline borders, monospace tabular numerics,
    no rounded cards, dense 20-22px rows. Tokens fall back to the contract palette when the shell
    does not define its own (--ax-*). Everything is scoped under .vw so nothing leaks into the shell. */
