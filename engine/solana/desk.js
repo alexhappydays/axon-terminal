@@ -51,7 +51,10 @@ class MemeDesk {
     this.books = { paper: new SolBook({ store, env: 'paper', now }), live: new SolBook({ store, env: 'live', now }) };
     this.history = new Map(); this.tracked = new Map(); this.candidates = new Map();
     this.safetyCache = new Map(); this.noRoute = new Map();
-    this.decisions = []; this.proposals = new Map();
+    // The decision log is persisted (debounced) so the reasons behind open positions survive a restart.
+    const savedDec = store.load('meme-decisions', null);
+    this.decisions = Array.isArray(savedDec) ? savedDec.filter((d) => d && Number.isFinite(d.t) && typeof d.symbol === 'string').slice(0, 300) : [];
+    this.proposals = new Map();
     this.inflight = new Set();   // position ids with a live send in progress: reconcile must not touch them
     this.exiting = new Set();    // position ids being exited: never sell the same position twice
     this.timers = []; this.busy = {}; this.lastTick = {};
@@ -139,7 +142,7 @@ class MemeDesk {
     this.log('info', `[meme] desk started (${this.cfg.env})`);
   }
   stopTimers() { for (const t of this.timers) clearInterval(t); this.timers = []; }
-  stop() { this.stopTimers(); for (const b of Object.values(this.books)) b.save(); }
+  stop() { this.stopTimers(); clearTimeout(this.decSaveTimer); this.decSaveTimer = null; this.store.save('meme-decisions', this.decisions); for (const b of Object.values(this.books)) b.save(); }
 
   push() {
     if (this.pushPending) return;
@@ -225,6 +228,10 @@ class MemeDesk {
   note(mint, symbol, stage, approved, reasons, score = null) {
     this.decisions.unshift({ t: this.now(), env: this.cfg.env, mint, symbol, stage, approved, reasons, score });
     if (this.decisions.length > 300) this.decisions.length = 300;
+    if (!this.decSaveTimer) {
+      this.decSaveTimer = setTimeout(() => { this.decSaveTimer = null; this.store.save('meme-decisions', this.decisions); }, 2000);
+      if (this.decSaveTimer.unref) this.decSaveTimer.unref();
+    }
     this.audit('meme-decision', { env: this.cfg.env, mint, symbol, stage, approved, reasons: reasons.slice(0, 6), score });
   }
   setStage(mint, stage, reasons) { const c = this.candidates.get(mint); if (c) { c.stage = stage; c.reasons = reasons; } }

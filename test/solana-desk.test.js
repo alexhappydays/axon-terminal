@@ -272,3 +272,15 @@ test('snapshots are written once per refresh, not once per token', async () => {
   try { await R.desk.discover(); await R.desk.refresh(); } finally { fs.appendFileSync = orig; }
   assert.equal(calls, 1);
 });
+
+test('the decision log survives a restart (reasons behind open positions are not lost)', async () => {
+  const R = rig();
+  await cycle(R.desk);
+  assert.ok(R.desk.decisions.length > 0);
+  R.desk.stop();
+  const again = new MemeDesk({ store: R.store, getSecret: (n) => ({ solRpc: 'https://rpc.test' })[n] || null, request: R.mock.request });
+  assert.deepEqual(again.status().decisions.map((d) => d.symbol), R.desk.decisions.map((d) => d.symbol));
+  assert.ok(again.status().decisions.some((d) => d.stage === 'RISK' && d.approved));
+  R.store.save('meme-decisions', [{ t: 'x' }, null, { t: 1, symbol: 'OK' }]);
+  assert.deepEqual(new MemeDesk({ store: R.store, request: R.mock.request }).decisions.map((d) => d.symbol), ['OK'], 'malformed records are dropped');
+});

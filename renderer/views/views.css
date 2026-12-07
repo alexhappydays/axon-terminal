@@ -361,6 +361,9 @@ canvas.vcv { display: block; width: 100%; height: 100%; }
 .mm-ev { padding: 4px 8px; border-bottom: 1px solid #111317; font: 10.5px var(--v-mono); }
 .mm-evr { white-space: normal; margin-top: 1px; }
 .mm-empty { padding: 14px 10px; font: 10.5px var(--v-mono); text-align: center; white-space: normal; }
+.mm-gate .vt td:first-child { width: 18px; }
+.mm-gate .vt td.wrap:nth-child(2) { width: 58%; color: var(--v-tx); }
+.mm-gate .vt td.wrap:nth-child(3) { width: 42%; overflow-wrap: anywhere; }
 .mm-gatectl { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; font: 10.5px var(--v-mono); color: var(--v-dim); }
 .mm-gatectl input { width: 70px; }
 .mm-ell { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
