@@ -175,7 +175,7 @@ class StockDesk {
     return {
       configured: this.configured(), venue: this.venue.status(), listing: this.listing, error: this.err,
       session: uscal.status(t), nextSession: uscal.nextSession(t), watchlist: rows, book: this.book.view(),
-      auto: { enabled: false, reason: 'Automatic trading is off for stocks: no strategy has passed a stock retest yet. Stock orders come only from this ticket.' },
+      auto: { enabled: false, reason: 'This ticket is manual. Automatic stock trading runs in STOCK BOT (command SWING): two paper swing books with their own capital.' },
       limits: { maxSymbols: MAX_SYMBOLS }, context: this.context, screener: this.screener, secmaster: this.secmaster.status(),
     };
   }

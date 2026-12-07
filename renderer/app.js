@@ -22,6 +22,7 @@ export const VIEW_MODULES = [
   ['equities', './views/equities.js', 'EQUITIES', ''],
   ['global', './views/global.js', 'GLOBAL', ''],
   ['meme', './views/meme.js', 'MEMECOINS', ''],
+  ['swing', './views/swing.js', 'STOCK BOT', ''],
   ['rest', './views/rest.js', 'REST', ''],
 ];
 const HAS_DOM = typeof document !== 'undefined';

@@ -15,6 +15,13 @@ Lessons from bugs already found in this codebase. Each has a regression test.
 - **Never re-send** a live swap whose outcome is unknown; mark it UNKNOWN and reconcile from chain balances.
 - Live stays behind `engine/solana/livegate.js`; nothing an agent or the renderer sends can approve a live entry (`by` must be `'user'`, plus the native confirmation in `main.js`).
 
+## Stock swing desk (engine/stocks/swing)
+- **One sell path per position.** A filled stop cancels a pending exit and vice versa (`reconcile`), and swing paper books are `longOnly` (a sell larger than the shares held is rejected). Test: `test/swing.test.js`.
+- **Orders only for the open.** A scan during market hours is a preview; buys not filled 30 min after the open are cancelled, never chased.
+- **Free Alpaca SIP history must end >15 min ago** (requests end 20 min back); live marks and fills use IEX.
+- The backtest (`scripts/swing_backtest.js`) imports the same `strategy.js` the desk runs: change rules there, then re-run and update `engine/stocks/swing/research.js` and `docs/STOCK_SWING.md`.
+- Trading 212 orders are not idempotent: a future live adapter must never retry an order blindly.
+
 ## Verifying UI changes
 - Run the real app headless: `AXON_DATA=<tmp>/data AXON_SHOT=out.png AXON_SKIP_WELCOME=1 AXON_VIEW=<view> xvfb-run -a electron --no-sandbox .`
 - Exercise flows, not just screenshots: drive the app (Playwright `_electron`) through every view and sub-tab and fail on renderer errors.

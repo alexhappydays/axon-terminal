@@ -56,11 +56,12 @@ const CHANNELS = Object.freeze([
   'stocks:status', 'stocks:order', 'stocks:cancel', 'stocks:close', 'stocks:watchlist',
   'stocks:search', 'stocks:providers', 'company:profile', 'company:filings', 'company:financials',
   'meme:status', 'meme:config', 'meme:approve', 'meme:flatten', 'meme:selftest',
+  'swing:status', 'swing:config', 'swing:scan', 'swing:approve', 'swing:flatten', 'swing:reset', 'swing:t212',
   'open:external', 'win',
 ]);
 // Channels main answers itself; everything else goes to the engine.
 const MAIN_CHANNELS = Object.freeze(['keys:set', 'win', 'open:external']);
-const SECRET_NAMES = Object.freeze(['anthropic', 'x', 'cryptopanic', 'telegram', 'discord', 'databento', 'alpacaKey', 'alpacaSecret', 'secContact', 'solRpc', 'jupiter', 'solWallet']);
+const SECRET_NAMES = Object.freeze(['anthropic', 'x', 'cryptopanic', 'telegram', 'discord', 'databento', 'alpacaKey', 'alpacaSecret', 'secContact', 'solRpc', 'jupiter', 'solWallet', 't212Key', 't212Secret']);
 
 const KB = 1024;
 const MAX_ARG_BYTES = 64 * KB;          // default cap on one invoke argument (JSON size)
@@ -263,6 +264,7 @@ const VALIDATORS = {
     if (value && name === 'telegram' && !/^\d{5,}:[\w-]{30,}$/.test(value)) fail('a Telegram bot token looks like 123456789:AA… (from BotFather)');
     if (value && name === 'solRpc' && !/^https:\/\/[A-Za-z0-9.-]+(:\d{1,5})?(\/[\x21-\x7e]*)?$/.test(value)) fail('a Solana RPC URL starts with https:// (for example a Helius or QuickNode mainnet URL)');
     if (value && name === 'jupiter' && !/^[\w-]{8,200}$/.test(value)) fail('a Jupiter API key is letters, digits, - and _ (from portal.jup.ag)');
+    if (value && (name === 't212Key' || name === 't212Secret') && !/^[\x21-\x7e]{10,200}$/.test(value)) fail('a Trading 212 API key or secret is the text shown once when you create the key (Settings › API in the Trading 212 app)');
     if (value && name === 'solWallet' && !/^[1-9A-HJ-NP-Za-km-z]{85,90}$/.test(value)) fail('a Solana private key is the base58 text (about 88 characters) that Phantom or Axiom exports. Use a dedicated hot wallet.');
     return { name, value };
   },
@@ -296,6 +298,33 @@ const VALIDATORS = {
   },
   'liq:watch': (a) => { if (a == null) return null; a = obj(a, 'liq:watch'); return a.key == null ? { key: null } : clean({ key: mkey(a.key), res: a.res == null ? undefined : str(a.res, 'res', { max: 6, re: /^(fine|coarse)$/ }) }); },
   'liq:heatmap': (a) => { a = obj(a, 'liq:heatmap'); return clean({ key: mkey(a.key), since: optNum(a.since, 'since', { min: 0, int: true }) }); },
+  'swing:status': (a) => none(a, 'swing:status'),
+  'swing:t212': (a) => none(a, 'swing:t212'),
+  'swing:scan': (a) => { if (a == null) return {}; a = obj(a, 'swing:scan'); if (a.force != null && typeof a.force !== 'boolean') fail('force must be true or false'); return clean({ force: a.force }); },
+  'swing:approve': (a) => { a = obj(a, 'swing:approve'); if (typeof a.approve !== 'boolean') fail('approve must be true or false'); return { id: str(a.id, 'id', { max: 64, re: /^[0-9a-f-]{36}$/ }), approve: a.approve }; },
+  'swing:flatten': (a) => { a = obj(a, 'swing:flatten'); return { book: oneOf(a.book, 'book', ['core', 'small']) }; },
+  'swing:reset': (a) => { a = obj(a, 'swing:reset'); return { book: oneOf(a.book, 'book', ['core', 'small']) }; },
+  'swing:config': (a) => {
+    a = obj(a, 'swing:config');
+    const allowed = ['paused', 'mode', 't212Env', 't212Filter', 'books'];
+    for (const k of Object.keys(a)) if (!allowed.includes(k)) fail(`swing:config: unknown key ${k.slice(0, 30)}`);
+    const bool = (v, n) => { if (v == null) return undefined; if (typeof v !== 'boolean') fail(`${n} must be true or false`); return v; };
+    let books;
+    if (a.books != null) {
+      const b = obj(a.books, 'books'); books = {};
+      for (const [id, o] of Object.entries(b)) {
+        if (id !== 'core' && id !== 'small') fail('books: core or small');
+        const x = obj(o, `books.${id}`), out = {};
+        for (const [k, v] of Object.entries(x)) {
+          if (k === 'enabled') { out.enabled = bool(v, `books.${id}.enabled`); continue; }
+          if (!['capital', 'riskPct', 'maxPosPct', 'maxPositions', 'maxNewPerDay', 'dailyLossPct', 'maxDrawdownPct', 'slipBps', 'fxBps'].includes(k)) fail(`books.${id}: unknown key ${k.slice(0, 30)}`);
+          out[k] = num(v, `books.${id}.${k}`, { min: 0, max: 1e7 });
+        }
+        books[id] = out;
+      }
+    }
+    return clean({ paused: bool(a.paused, 'paused'), mode: a.mode == null ? undefined : oneOf(a.mode, 'mode', ['auto', 'approve']), t212Env: a.t212Env == null ? undefined : oneOf(a.t212Env, 't212Env', ['demo', 'live']), t212Filter: bool(a.t212Filter, 't212Filter'), books });
+  },
   'meme:status': (a) => none(a, 'meme:status'),
   'meme:selftest': (a) => none(a, 'meme:selftest'),
   'meme:flatten': (a) => { a = obj(a, 'meme:flatten'); return clean({ env: a.env == null ? undefined : oneOf(a.env, 'env', ['paper', 'live']) }); },
@@ -861,6 +890,7 @@ function runApp({ app, BrowserWindow, ipcMain, shell, safeStorage, Tray, Menu, N
       if (action === 'restart') return restartEngineByUser();
       if (CONFIRM_ACTIONS.includes(action) && !(await confirmDestructive(action))) return { ok: false, reason: `${action} cancelled: not confirmed in the AXIOM confirmation dialog` };
     }
+    if (ch === 'swing:reset' && !(await confirmDestructive(`reset the ${arg.book.toUpperCase()} swing book`, { button: 'Reset this book', message: `Reset the ${arg.book.toUpperCase()} stock swing book?`, detail: 'Its paper positions, orders and trade history are deleted and it restarts from its configured capital. The other book is not touched. This cannot be undone.' }))) return { ok: false, reason: 'cancelled: not confirmed in the AXIOM confirmation dialog' };
     if (ch === 'meme:config' && (arg.env === 'live' || arg.liveAuthorized === true) && !(await confirmLive(arg.env === 'live' ? 'switch the memecoin desk to LIVE trading' : 'authorize live memecoin trading', arg.env === 'live' ? 'Entries still need your approval one by one; exits run automatically. Real SOL from your hot wallet is at risk.' : 'This alone sends no order. Live still needs the paper track record, a cap, a funded wallet and the swap self-test.'))) return { ok: false, reason: 'cancelled: not confirmed in the AXIOM confirmation dialog' };
     if (ch === 'meme:approve' && arg.approve === true) {
       let pr = null;
@@ -906,9 +936,9 @@ function runApp({ app, BrowserWindow, ipcMain, shell, safeStorage, Tray, Menu, N
   }
 
   // Destructive engine actions need a native confirmation that the renderer cannot click through.
-  async function confirmDestructive(action) {
+  async function confirmDestructive(action, custom = null) {
     if (TEST) { log('warn', `${action} refused: no confirmation dialog in a test run`); return false; }
-    const opts = {
+    const opts = custom ? { type: 'warning', buttons: ['Cancel', custom.button], defaultId: 0, cancelId: 0, noLink: true, title: `AXIOM: ${action}`, message: custom.message, detail: custom.detail } : {
       type: 'warning', buttons: ['Cancel', 'Reset paper accounts'], defaultId: 0, cancelId: 0, noLink: true,
       title: 'AXIOM: reset paper accounts', message: 'Reset every paper account?',
       detail: 'All paper positions are closed at current prices and every paper book restarts from the starting equity. The journal keeps the history. This cannot be undone.',

@@ -56,7 +56,7 @@ const ALERT_KINDS = ['desktop', 'trade', 'stop', 'news', 'risk', 'whale', 'brief
 // Events main also needs (tray, power settings, notifications, crash reporting).
 const MAIN_TYPES = new Set(['settings', 'alert', 'risk', 'brain', 'boot']);
 // Coalescing windows (ms) for pushes that can arrive in bursts; the latest payload wins.
-const COALESCE = { meme: 500, risk: 250, orders: 250, execStats: 1000, research: 500, onchain: 1000, universe: 5000, settings: 100, agents: 0, portfolio: 0 };
+const COALESCE = { meme: 500, swing: 500, risk: 250, orders: 250, execStats: 1000, research: 500, onchain: 1000, universe: 5000, settings: 100, agents: 0, portfolio: 0 };
 
 // The nine agents (contract). Used for modules that fail to load: the slot is shown disabled with
 // the load error, so the AI Command Center never claims an agent that is not running.
@@ -435,6 +435,14 @@ class Engine extends EventEmitter {
       log: (lvl, msg) => this.log(lvl, msg),
     });
     this.stocks = new (require('./stocks/desk').StockDesk)({ store: this.store, hub: this.hub, edgar: this.edgar, getKeys: () => ({ key: this.secretsMap.alpacaKey, secret: this.secretsMap.alpacaSecret }), killed: () => !!this.control.killed, log: (lvl, msg) => this.log(lvl, msg), audit: (what, d) => { if (this.audit) this.audit.write('decision', { what, ...d }); } });
+    // STOCK SWING desk: two long-only paper books on daily bars; Trading 212 read-only (engine/stocks/swing/).
+    this.swing = new (require('./stocks/swing/desk').SwingDesk)({
+      store: this.store, dataDir: this.dataDir, killed: () => !!this.control.killed,
+      getAlpacaKeys: () => ({ key: this.secretsMap.alpacaKey, secret: this.secretsMap.alpacaSecret }),
+      getT212Keys: () => ({ key: this.secretsMap.t212Key, secret: this.secretsMap.t212Secret }),
+      emit: (type, d) => { if (type === 'alert') { if (this.alerts) this.alerts.send(d.kind, d.title, d.body); } else this.push(type, d); },
+      audit: (what, d) => { if (this.audit) this.audit.write('decision', { what, ...d }); }, log: (lvl, msg) => this.log(lvl, msg),
+    });
     // MEMECOIN desk (Solana, via Jupiter): paper by default; live only through engine/solana/livegate.js.
     this.meme = new (require('./solana/desk').MemeDesk)({
       store: this.store, dataDir: this.dataDir, getSecret: (n) => this.secretsMap[n] || null, killed: () => !!this.control.killed,
@@ -502,6 +510,7 @@ class Engine extends EventEmitter {
     // --- market data (hub emits market-data, ws-*, global, history)
     try { this.stocks.start(); } catch (e) { this.log('warn', `stocks: ${e.message}`); }
     try { this.meme.start(); } catch (e) { this.log('warn', `meme: ${e.message}`); }
+    try { this.swing.start(); } catch (e) { this.log('warn', `swing: ${e.message}`); }
     try { await this.hub.start(); } catch (e) { this.boot('market-data', 'fail', `market hub failed to start: ${e.message}`); }
     if (this.stopped) return;   // quit arrived during boot: start nothing more
     this.push('universe', this.hub.universe());
@@ -1167,6 +1176,7 @@ class Engine extends EventEmitter {
     if (name === 'anthropic' && this.llm) this.llm.setKey(v);
     if ((name === 'alpacaKey' || name === 'alpacaSecret') && this.stocks) this.stocks.connect();
     if (name === 'secContact' && this.stocks && v) this.stocks.loadListing().catch(() => {});
+    if ((name === 't212Key' || name === 't212Secret') && this.swing) this.swing.onSecretChanged();
     if ((name === 'solWallet' || name === 'solRpc' || name === 'jupiter') && this.meme) this.meme.onSecretChanged(name);
     if ((name === 'x' || name === 'cryptopanic') && this.news) this.news.reconfigure().catch((e) => this.log('warn', `news reconfigure: ${e.message}`));
     this.push('settings', () => this.publicSettings());
@@ -1493,6 +1503,7 @@ class Engine extends EventEmitter {
     step('intel', () => this.intel.stop());
     step('stocks', () => this.stocks.stop());
     step('meme', () => this.meme.stop());
+    step('swing', () => this.swing.stop());
     step('hub', () => this.hub.stop());
     step('clock', () => clock.stop());
     step('books', () => { for (const b of Object.values(this.books)) b.flush(); });

@@ -7,6 +7,8 @@ AXIOM is a desktop market-intelligence and research terminal for crypto and US s
 > **Paper trading by default. Not financial advice.**
 > Every perps, stock and agent order is simulated inside the app and never sent to an exchange or broker.
 > The one exception is the **Solana memecoin desk** (MEMECOINS view), which can send real swaps through Jupiter only after its live gate opens: a 100+ trade paper track record, a dedicated hot wallet, a hard cap of at most 1 SOL, your explicit authorization, a passing self-test, and a native confirmation from you on **every** entry. It starts in paper mode and stays there unless you do all of that. See [`docs/SOLANA_MEMECOIN.md`](docs/SOLANA_MEMECOIN.md).
+>
+> The **stock bot** (command `SWING`) runs two paper swing books on US stocks (large caps and ETFs; smaller names) with separate limits. It is paper only, and Trading 212 is connected read-only. Its backtest found no edge after Trading 212's FX fee, so the paper record decides what happens next. See [`docs/STOCK_SWING.md`](docs/STOCK_SWING.md).
 > Simulated results are not real results, and past or simulated performance says nothing about the future. You alone are responsible for any decision you make.
 
 ## What it does
@@ -85,6 +87,7 @@ AXIOM ships with no keys. Add yours in the app under **Settings › API keys**. 
 | Databento API key | CME futures history | You are charged only for downloads you confirm in the app |
 | Discord webhook, Telegram bot | Alerts | Free |
 | X bearer token, CryptoPanic token | Extra news sources | Optional |
+| Trading 212 API key + secret | Stock bot: your account and positions (read-only), and which stocks it may scan | Free, from the Trading 212 app (Invest or Stocks ISA) |
 | Solana RPC URL | Memecoin desk (mint checks, holders, balances) | Free Helius or QuickNode plan |
 | Jupiter API key | Memecoin desk quotes (keyless works at ~0.5 req/s) | Optional, free tier |
 | Solana hot wallet private key | **Live** memecoin trading only | Use a dedicated wallet holding only what you can afford to lose |

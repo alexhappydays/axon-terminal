@@ -166,6 +166,13 @@ function createHandlers(engine) {
     'databento:cancel': () => E.databento.cancel(),
     // MEMECOIN desk (engine/solana/desk.js). main.js validated the shapes and asked for native
     // confirmation on live actions; the desk re-checks everything (person-only, clamps, live gate).
+    'swing:status': () => E.swing.status(),
+    'swing:config': (a) => { obj('swing:config', a); return E.swing.configure(a, 'user'); },
+    'swing:scan': async (a) => { const o = obj('swing:scan', a, { optional: true }); try { const r = await E.swing.scan({ placeOrders: true, force: o.force === true }); return { ok: r.ok, reason: r.reason, placed: r.summary ? r.summary.placed : undefined }; } catch (e) { return { ok: false, reason: e.message }; } },
+    'swing:approve': (a) => { obj('swing:approve', a); const id = str('swing:approve', a.id, 'id', { max: 64, re: /^[0-9a-f-]{36}$/ }); if (typeof a.approve !== 'boolean') bad('swing:approve', 'approve must be a boolean'); return E.swing.approve(id, a.approve, 'user'); },
+    'swing:flatten': (a) => { obj('swing:flatten', a); return E.swing.flatten(str('swing:flatten', a.book, 'book', { max: 5, re: /^(core|small)$/ }), 'user'); },
+    'swing:reset': (a) => { obj('swing:reset', a); return E.swing.reset(str('swing:reset', a.book, 'book', { max: 5, re: /^(core|small)$/ }), 'user'); },
+    'swing:t212': () => E.swing.refreshT212(),
     'meme:status': () => E.meme.status(),
     'meme:selftest': () => E.meme.selfTest(),
     'meme:config': (a) => {

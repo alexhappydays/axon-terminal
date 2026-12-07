@@ -22,6 +22,8 @@ const uscal = require('../market/uscal');
 const DEFAULTS = {
   startCash: 10000, slipBps: 5, quoteFreshMs: 60e3, maxPositionPct: 25, dailyLossPct: 3,
   secFeePerMillion: 27.8, tafPerShare: 0.000166, tafMax: 8.3, borrowPctYr: 0.3, pdtEquity: 25000,
+  fxBps: 0,          // broker FX fee per side (Trading 212: 0.15% on a GBP account buying USD shares)
+  longOnly: false,   // swing books: a sell may never exceed the shares held (no accidental shorts)
 };
 const round2 = (x) => Math.round(x * 100) / 100;
 const SYM_RE = /^[A-Z]{1,5}(\.[A-Z])?$/;
@@ -188,8 +190,10 @@ class StockPaper {
     const pos = this.s.positions[o.sym] || { qty: 0, avg: 0, openedAt: now, openedSession: this.cal.nyParts(now).date, realized: 0 };
     // Re-check cash at fill time for buys (prices move between placing and filling).
     if (o.side === 'buy' && pos.qty >= 0 && o.qty * px > this.freeCash() + 1e-6) { o.status = 'rejected'; o.reason = 'not enough free cash at fill time'; o.closedAt = now; return true; }
+    if (this.cfg.longOnly && o.side === 'sell' && o.qty > pos.qty) { o.status = 'rejected'; o.reason = `sell of ${o.qty} exceeds the ${pos.qty} shares held (long-only book)`; o.closedAt = now; return true; }
     const notional = o.qty * px;
-    const fees = o.side === 'sell' ? round2(notional * this.cfg.secFeePerMillion / 1e6 + Math.min(this.cfg.tafMax, o.qty * this.cfg.tafPerShare)) : 0;
+    const fx = round2(notional * (this.cfg.fxBps || 0) / 1e4);
+    const fees = fx + (o.side === 'sell' ? round2(notional * this.cfg.secFeePerMillion / 1e6 + Math.min(this.cfg.tafMax, o.qty * this.cfg.tafPerShare)) : 0);
     let realized = 0;
     const closing = pos.qty !== 0 && Math.sign(signed) !== Math.sign(pos.qty);
     if (closing) {

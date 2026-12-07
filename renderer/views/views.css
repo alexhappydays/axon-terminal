@@ -379,3 +379,28 @@ canvas.vcv { display: block; width: 100%; height: 100%; }
 .st-wedit { padding: 6px 8px; border-top: 1px solid var(--v-line); }
 .st-wadd { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
 .st-wadd .mut { font: 10.5px var(--v-mono); }
+
+/* ---------- STOCK BOT (US swing desk) ---------- */
+.sw-grid { grid-template-columns: minmax(420px, 1fr) minmax(420px, 1fr) minmax(300px, .72fr); grid-template-rows: auto minmax(150px, .65fr) minmax(0, 1.35fr);
+  grid-template-areas: "st st st" "core small prop" "main main dec"; }
+.sw-stats { grid-area: st; } .sw-core { grid-area: core; } .sw-small { grid-area: small; } .sw-main { grid-area: main; } .sw-dec { grid-area: dec; }
+.sw-side { grid-area: prop; display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 4px; min-height: 0; }
+.sw-note { display: flex; align-items: center; gap: 10px; font: 10.5px var(--v-mono); }
+.sw-ctl { margin-left: auto; display: flex; align-items: center; gap: 6px; padding-right: 6px; }
+.sw-reg { letter-spacing: .03em; }
+.sw-pend td { color: var(--v-dim); font-style: italic; }
+.sw-subbar { display: flex; align-items: center; gap: 10px; padding: 5px 8px; border-bottom: 1px solid var(--v-line); font: 10.5px var(--v-mono); }
+.sw-sub button { height: 18px; }
+.sw-exits { padding: 4px 8px; border-bottom: 1px solid var(--v-line); font: 10.5px var(--v-mono); }
+.sw-tabs button { height: 16px; }
+.sw-settings { padding: 2px 0; }
+.sw-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); }
+.sw-col + .sw-col { border-left: 1px solid var(--v-line); }
+.sw-colh { display: flex; align-items: center; gap: 12px; padding: 6px 8px 0; font: 10.5px var(--v-mono); }
+.sw-colh b { color: var(--v-amber); letter-spacing: .08em; } .sw-colh .vbtn { margin-left: auto; }
+.sw-en { display: flex; align-items: center; gap: 4px; color: var(--v-mut); }
+.sw-t212set { display: flex; flex-wrap: wrap; gap: 16px; padding: 8px; border-top: 1px solid var(--v-line); font: 10.5px var(--v-mono); color: var(--v-mut); }
+.sw-t212set label { display: flex; align-items: center; gap: 6px; }
+.sw-rs { border-bottom: 1px solid var(--v-line); }
+.sw-rsh { padding: 6px 8px 2px; font: 600 10.5px var(--v-mono); color: var(--v-tx); }
+.sw-main .vt td.wrap { white-space: normal; }
