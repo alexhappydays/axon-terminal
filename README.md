@@ -1,9 +1,10 @@
 # AXON Terminal
 
-AXON is a desktop market-intelligence and research terminal for crypto and US stocks, with AI agents that research the market and trade **on paper only**.
+AXON is a desktop market-intelligence and research terminal for crypto and US stocks, with AI agents that research the market and trade **on paper**.
 
-> **Paper trading only. Not financial advice.**
-> AXON has no live-trading code. Every order is simulated inside the app, and no order is ever sent to an exchange or broker.
+> **Paper trading by default. Not financial advice.**
+> Every perps, stock and agent order is simulated inside the app and never sent to an exchange or broker.
+> The one exception is the **Solana memecoin desk** (MEMECOINS view), which can send real swaps through Jupiter only after its live gate opens: a 100+ trade paper track record, a dedicated hot wallet, a hard cap of at most 1 SOL, your explicit authorization, a passing self-test, and a native confirmation from you on **every** entry. It starts in paper mode and stays there unless you do all of that. See [`docs/SOLANA_MEMECOIN.md`](docs/SOLANA_MEMECOIN.md).
 > Simulated results are not real results, and past or simulated performance says nothing about the future. You alone are responsible for any decision you make.
 
 ## What it does
@@ -14,6 +15,12 @@ AXON is a desktop market-intelligence and research terminal for crypto and US st
 - Order-book liquidity heatmap, footprint charts and order flow.
 - Funding rates, whale positions, correlations and an on-chain view.
 - A news and macro calendar.
+
+### Solana memecoins (MEMECOINS view, command `MEME`)
+
+- The markets Axiom's Pulse shows, traded directly on-chain through Jupiter (Axiom has no public trading API).
+- Scanner from DexScreener, a research-calibrated strategy (`survivor-momentum` v2), rug and honeypot checks, an independent risk gate, a SOL paper book priced from real executable quotes, and snapshot recording for later backtests.
+- Optional live mode behind its own live gate, with your approval on every entry. Research basis and limits: [`docs/SOLANA_MEMECOIN.md`](docs/SOLANA_MEMECOIN.md).
 
 ### US stocks (STOCKS mode)
 
@@ -76,6 +83,9 @@ AXON ships with no keys. Add yours in the app under **Settings › API keys**. K
 | Databento API key | CME futures history | You are charged only for downloads you confirm in the app |
 | Discord webhook, Telegram bot | Alerts | Free |
 | X bearer token, CryptoPanic token | Extra news sources | Optional |
+| Solana RPC URL | Memecoin desk (mint checks, holders, balances) | Free Helius or QuickNode plan |
+| Jupiter API key | Memecoin desk quotes (keyless works at ~0.5 req/s) | Optional, free tier |
+| Solana hot wallet private key | **Live** memecoin trading only | Use a dedicated wallet holding only what you can afford to lose |
 
 Crypto market data from the exchanges and CoinGecko needs no key.
 

@@ -23,6 +23,7 @@ const CHANNELS = Object.freeze([
   'databento:status', 'databento:estimate', 'databento:download', 'databento:cancel',
   'stocks:status', 'stocks:order', 'stocks:cancel', 'stocks:close', 'stocks:watchlist',
   'stocks:search', 'stocks:providers', 'company:profile', 'company:filings', 'company:financials',
+  'meme:status', 'meme:config', 'meme:approve', 'meme:flatten', 'meme:selftest',
   'open:external', 'win',
 ]);
 const ALLOWED = new Set(CHANNELS);

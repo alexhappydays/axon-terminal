@@ -164,6 +164,19 @@ function createHandlers(engine) {
     'databento:estimate': async () => { try { return { ok: true, quote: await E.databento.estimate() }; } catch (e) { return { ok: false, reason: e.message }; } },
     'databento:download': (a) => { try { return { ok: true, status: E.databento.download({ approvedUsd: a && a.approvedUsd }) }; } catch (e) { return { ok: false, reason: e.message }; } },
     'databento:cancel': () => E.databento.cancel(),
+    // MEMECOIN desk (engine/solana/desk.js). main.js validated the shapes and asked for native
+    // confirmation on live actions; the desk re-checks everything (person-only, clamps, live gate).
+    'meme:status': () => E.meme.status(),
+    'meme:selftest': () => E.meme.selfTest(),
+    'meme:config': (a) => {
+      const ch = 'meme:config';
+      obj(ch, a);
+      for (const k of Object.keys(a)) if (!['strategy', 'exits', 'risk', 'liveCapSol', 'liveAuthorized', 'env', 'running', 'paused'].includes(k)) bad(ch, `unknown key ${k.slice(0, 30)}`);
+      for (const k of ['strategy', 'exits', 'risk']) if (a[k] != null) { if (!isObj(a[k])) bad(ch, `${k} must be an object`); for (const [kk, v] of Object.entries(a[k])) if (!/^[A-Za-z]{1,40}$/.test(kk) || typeof v !== 'number' || !Number.isFinite(v)) bad(ch, `${k}.${String(kk).slice(0, 40)} must be a number`); }
+      return E.meme.configure(a, 'user');
+    },
+    'meme:approve': (a) => { obj('meme:approve', a); const id = str('meme:approve', a.id, 'id', { max: 64, re: /^[0-9a-f-]{36}$/ }); if (typeof a.approve !== 'boolean') bad('meme:approve', 'approve must be a boolean'); return E.meme.decide(id, a.approve, 'user'); },
+    'meme:flatten': (a) => { const o = obj('meme:flatten', a, { optional: true }); const env = o.env == null ? undefined : str('meme:flatten', o.env, 'env', { max: 5, re: /^(paper|live)$/ }); return E.meme.flatten(env, 'user'); },
     'liq:watch': (a) => {
       const ch = 'liq:watch';
       if (a == null || (isObj(a) && a.key == null)) { E.liq.stop(); return { watching: false }; }

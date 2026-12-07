@@ -6,7 +6,7 @@ import { state, setState, bus, showView, uiGet, uiSet } from './core.js';
 export const MODES = ['STOCKS', 'CRYPTO', 'GLOBAL'];
 export const HOME = { STOCKS: 'equities', CRYPTO: 'terminal', GLOBAL: 'global' };
 // Which mode a view belongs to; views not listed (research, settings) keep the current mode.
-const VIEW_MODE = { equities: 'STOCKS', terminal: 'CRYPTO', markets: 'CRYPTO', onchain: 'CRYPTO', agents: 'CRYPTO', portfolio: 'CRYPTO', global: 'GLOBAL' };
+const VIEW_MODE = { equities: 'STOCKS', terminal: 'CRYPTO', markets: 'CRYPTO', onchain: 'CRYPTO', agents: 'CRYPTO', portfolio: 'CRYPTO', meme: 'CRYPTO', global: 'GLOBAL' };
 
 export function modeForView(view, current = 'CRYPTO') { return VIEW_MODE[view] || current; }
 

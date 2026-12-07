@@ -21,6 +21,7 @@ export const VIEW_MODULES = [
   ['settings', './views/settings.js', 'SETTINGS', 'F7'],
   ['equities', './views/equities.js', 'EQUITIES', ''],
   ['global', './views/global.js', 'GLOBAL', ''],
+  ['meme', './views/meme.js', 'MEMECOINS', ''],
 ];
 const HAS_DOM = typeof document !== 'undefined';
 const params = new URLSearchParams(HAS_DOM ? location.search : '');

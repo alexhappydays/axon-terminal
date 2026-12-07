@@ -334,3 +334,39 @@ canvas.vcv { display: block; width: 100%; height: 100%; }
 .eq-cap.needs-plan, .eq-cap.not-integrated { color: var(--v-dim); border-style: dashed; }
 .gl-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; }
 .gl-grid .gl-ses, .gl-grid .gl-gap { grid-column: 1 / -1; }
+
+/* ---------- MEMECOINS (Solana memecoin desk) ---------- */
+.mm-grid { grid-template-columns: minmax(600px, 1.5fr) minmax(320px, 1fr) minmax(320px, .95fr); grid-template-rows: auto minmax(0, 1fr) minmax(0, .75fr) minmax(250px, 1.05fr);
+  grid-template-areas: "st st st" "scan det prop" "scan pos dec" "scan pos gate"; }
+.mm-stats { grid-area: st; } .mm-scan { grid-area: scan; } .mm-det { grid-area: det; } .mm-prop { grid-area: prop; } .mm-dec { grid-area: dec; } .mm-gate { grid-area: gate; } .mm-pos { grid-area: pos; }
+.mm-note { display: flex; align-items: center; gap: 10px; font: 10.5px var(--v-mono); }
+.mm-ctl { margin-left: auto; display: flex; align-items: center; gap: 6px; padding-right: 6px; }
+.mm-env { padding: 0 6px; border: 1px solid var(--v-line2); letter-spacing: .1em; }
+.mm-env.paper { color: var(--v-blue); border-color: #1d3550; } .mm-env.live { color: #fff; background: var(--v-dn); border-color: var(--v-dn); }
+.mm-kill { color: #fff; background: #8a1222; padding: 0 6px; letter-spacing: .1em; }
+.mm-feed { letter-spacing: .04em; }
+.mm .vt tr.sel td { background: #12202f; } .mm .vt tbody tr:hover td { background: #0e1218; cursor: default; } .mm .vt tr.stale td { opacity: .45; }
+.mm-tag { font: 600 9.5px var(--v-mono); letter-spacing: .05em; padding: 0 4px; border: 1px solid var(--v-line2); }
+.mm-tag.up { border-color: #14432f; } .mm-tag.dn { border-color: #5a1a20; } .mm-tag.warn { border-color: #4a3a17; } .mm-tag.amb { border-color: #5a4210; }
+.mm-det .vp-b { display: flex; flex-direction: column; }
+.mm-kv { grid-auto-flow: row; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.mm-kv .vstat b { font-size: 13px; }
+.mm-chart { flex: 1; min-height: 90px; position: relative; border-bottom: 1px solid var(--v-line); }
+.mm-spark { position: absolute; inset: 0; width: 100%; height: 100%; }
+.mm-why { list-style: none; margin: 0; padding: 4px 8px; font: 10.5px var(--v-mono); color: var(--v-mut); max-height: 96px; overflow: auto; }
+.mm-why li::before { content: "› "; color: var(--v-dim); }
+.mm-link { color: var(--v-dim); font: 10.5px var(--v-mono); text-decoration: none; } .mm-link:hover { color: var(--v-amber); }
+.mm-pr { padding: 6px 8px; border-bottom: 1px solid var(--v-line); font: 11px var(--v-mono); }
+.mm-prr { margin: 3px 0 5px; white-space: normal; } .mm-pra { display: flex; gap: 6px; }
+.mm-ev { padding: 4px 8px; border-bottom: 1px solid #111317; font: 10.5px var(--v-mono); }
+.mm-evr { white-space: normal; margin-top: 1px; }
+.mm-empty { padding: 14px 10px; font: 10.5px var(--v-mono); text-align: center; white-space: normal; }
+.mm-gatectl { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; font: 10.5px var(--v-mono); color: var(--v-dim); }
+.mm-gatectl input { width: 70px; }
+.mm-ell { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+.mm-warn { padding: 6px 8px; color: var(--v-orange); font: 10.5px var(--v-mono); border-bottom: 1px solid var(--v-line); white-space: normal; }
+.mm-foot { padding: 6px 8px; font: 10.5px var(--v-mono); white-space: normal; }
+.mm-params { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 14px; padding: 8px; }
+.mm-params label { display: grid; grid-template-columns: 1fr 90px 34px; align-items: center; gap: 6px; font: 10.5px var(--v-mono); color: var(--v-mut); }
+.mm-params input { width: 100%; }
+.mm-tabs button { height: 16px; }

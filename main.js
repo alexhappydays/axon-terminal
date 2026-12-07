@@ -55,11 +55,12 @@ const CHANNELS = Object.freeze([
   'databento:status', 'databento:estimate', 'databento:download', 'databento:cancel',
   'stocks:status', 'stocks:order', 'stocks:cancel', 'stocks:close', 'stocks:watchlist',
   'stocks:search', 'stocks:providers', 'company:profile', 'company:filings', 'company:financials',
+  'meme:status', 'meme:config', 'meme:approve', 'meme:flatten', 'meme:selftest',
   'open:external', 'win',
 ]);
 // Channels main answers itself; everything else goes to the engine.
 const MAIN_CHANNELS = Object.freeze(['keys:set', 'win', 'open:external']);
-const SECRET_NAMES = Object.freeze(['anthropic', 'x', 'cryptopanic', 'telegram', 'discord', 'databento', 'alpacaKey', 'alpacaSecret', 'secContact']);
+const SECRET_NAMES = Object.freeze(['anthropic', 'x', 'cryptopanic', 'telegram', 'discord', 'databento', 'alpacaKey', 'alpacaSecret', 'secContact', 'solRpc', 'jupiter', 'solWallet']);
 
 const KB = 1024;
 const MAX_ARG_BYTES = 64 * KB;          // default cap on one invoke argument (JSON size)
@@ -257,6 +258,9 @@ const VALIDATORS = {
     if (/[\x00-\x1f\x7f\s]/.test(value)) fail('value contains spaces or control characters');
     if (value && name === 'discord' && !/^https:\/\/(discord\.com|discordapp\.com|ptb\.discord\.com|canary\.discord\.com)\/api\/webhooks\/\d+\/[\w-]+$/.test(value)) fail('a Discord webhook URL looks like https://discord.com/api/webhooks/<id>/<token>');
     if (value && name === 'telegram' && !/^\d{5,}:[\w-]{30,}$/.test(value)) fail('a Telegram bot token looks like 123456789:AA… (from BotFather)');
+    if (value && name === 'solRpc' && !/^https:\/\/[A-Za-z0-9.-]+(:\d{1,5})?(\/[\x21-\x7e]*)?$/.test(value)) fail('a Solana RPC URL starts with https:// (for example a Helius or QuickNode mainnet URL)');
+    if (value && name === 'jupiter' && !/^[\w-]{8,200}$/.test(value)) fail('a Jupiter API key is letters, digits, - and _ (from portal.jup.ag)');
+    if (value && name === 'solWallet' && !/^[1-9A-HJ-NP-Za-km-z]{85,90}$/.test(value)) fail('a Solana private key is the base58 text (about 88 characters) that Phantom or Axiom exports. Use a dedicated hot wallet.');
     return { name, value };
   },
   'engine:control': (a) => {
@@ -289,6 +293,19 @@ const VALIDATORS = {
   },
   'liq:watch': (a) => { if (a == null) return null; a = obj(a, 'liq:watch'); return a.key == null ? { key: null } : clean({ key: mkey(a.key), res: a.res == null ? undefined : str(a.res, 'res', { max: 6, re: /^(fine|coarse)$/ }) }); },
   'liq:heatmap': (a) => { a = obj(a, 'liq:heatmap'); return clean({ key: mkey(a.key), since: optNum(a.since, 'since', { min: 0, int: true }) }); },
+  'meme:status': (a) => none(a, 'meme:status'),
+  'meme:selftest': (a) => none(a, 'meme:selftest'),
+  'meme:flatten': (a) => { a = obj(a, 'meme:flatten'); return clean({ env: a.env == null ? undefined : oneOf(a.env, 'env', ['paper', 'live']) }); },
+  'meme:approve': (a) => { a = obj(a, 'meme:approve'); if (typeof a.approve !== 'boolean') fail('approve must be true or false'); return { id: str(a.id, 'id', { max: 64, re: /^[0-9a-f-]{36}$/ }), approve: a.approve }; },
+  'meme:config': (a) => {
+    a = obj(a, 'meme:config');
+    const allowed = ['strategy', 'exits', 'risk', 'liveCapSol', 'liveAuthorized', 'env', 'running', 'paused'];
+    for (const k of Object.keys(a)) if (!allowed.includes(k)) fail(`meme:config: unknown key ${k.slice(0, 30)}`);
+    const nums = (o, name) => { if (o == null) return undefined; o = obj(o, name); const out = {}; for (const [k, v] of Object.entries(o)) { if (!/^[A-Za-z]{1,40}$/.test(k)) fail(`${name}: bad key`); out[k] = num(v, `${name}.${k}`, { min: -1e9, max: 1e9 }); } return out; };
+    const bool = (v, n) => { if (v == null) return undefined; if (typeof v !== 'boolean') fail(`${n} must be true or false`); return v; };
+    return clean({ strategy: nums(a.strategy, 'strategy'), exits: nums(a.exits, 'exits'), risk: nums(a.risk, 'risk'), liveCapSol: optNum(a.liveCapSol, 'liveCapSol', { min: 0, max: 1 }),
+      liveAuthorized: bool(a.liveAuthorized, 'liveAuthorized'), env: a.env == null ? undefined : oneOf(a.env, 'env', ['paper', 'live']), running: bool(a.running, 'running'), paused: bool(a.paused, 'paused') });
+  },
   'flow:footprint': (a) => { a = obj(a, 'flow:footprint'); return clean({ key: mkey(a.key), tf: a.tf == null ? undefined : str(a.tf, 'tf', { max: 4, re: /^(1m|5m|15m)$/ }), stepBps: optNum(a.stepBps, 'stepBps', { min: 0.1, max: 100 }), candles: optNum(a.candles, 'candles', { min: 1, max: 120, int: true }), largeUsd: optNum(a.largeUsd, 'largeUsd', { min: 1000, max: 1e8 }) }); },
   'databento:status': (a) => none(a, 'databento:status'),
   'databento:estimate': (a) => none(a, 'databento:estimate'),
@@ -388,7 +405,8 @@ function invokeTimeoutMs(ch) {
   if (ch === 'backtest' || ch === 'model:train' || ch === 'evolve:run') return 3 * 3600e3;
   if (ch === 'ask') return 10 * 60e3;
   if (ch === 'chart:history' || ch === 'funding:history' || ch === 'perf:query' || ch === 'memory:search' || ch === 'research:result') return 120e3;
-  if (ch === 'state:get' || ch === 'exec:flatten' || ch === 'risk:kill') return 60e3;
+  if (ch === 'state:get' || ch === 'exec:flatten' || ch === 'risk:kill' || ch === 'meme:approve' || ch === 'meme:selftest') return 60e3;
+  if (ch === 'meme:flatten') return 180e3;
   return 45e3;
 }
 
@@ -834,6 +852,13 @@ function runApp({ app, BrowserWindow, ipcMain, shell, safeStorage, Tray, Menu, N
       if (action === 'restart') return restartEngineByUser();
       if (CONFIRM_ACTIONS.includes(action) && !(await confirmDestructive(action))) return { ok: false, reason: `${action} cancelled: not confirmed in the AXON confirmation dialog` };
     }
+    if (ch === 'meme:config' && (arg.env === 'live' || arg.liveAuthorized === true) && !(await confirmLive(arg.env === 'live' ? 'switch the memecoin desk to LIVE trading' : 'authorize live memecoin trading', arg.env === 'live' ? 'Entries still need your approval one by one; exits run automatically. Real SOL from your hot wallet is at risk.' : 'This alone sends no order. Live still needs the paper track record, a cap, a funded wallet and the swap self-test.'))) return { ok: false, reason: 'cancelled: not confirmed in the AXON confirmation dialog' };
+    if (ch === 'meme:approve' && arg.approve === true) {
+      let pr = null;
+      try { const st = await engineInvoke('meme:status'); pr = st && Array.isArray(st.proposals) ? st.proposals.find((p) => p.id === arg.id) : null; } catch { /* refused below */ }
+      if (!pr) return { ok: false, reason: 'proposal not found or expired' };
+      if (!(await confirmLive(`BUY ${String(pr.symbol).slice(0, 24)} for ${pr.sizeSol} SOL (live)`, `Mint ${String(pr.mint).slice(0, 44)}. Real SOL from your hot wallet. The engine re-quotes and re-checks risk before sending; it aborts if the price moved more than 3% against you.`))) return { ok: false, reason: 'cancelled: not confirmed in the AXON confirmation dialog' };
+    }
     const res = await engineInvoke(ch, arg);
     if (ch === 'settings:set' && res && typeof res === 'object') applySystem(res.settings && typeof res.settings === 'object' ? res.settings : res);
     if (ch === 'state:get' && res && typeof res === 'object' && res.settings) applySystem(res.settings);
@@ -860,6 +885,15 @@ function runApp({ app, BrowserWindow, ipcMain, shell, safeStorage, Tray, Menu, N
     try { win.webContents.postMessage('engine-port', null, [port2]); } catch (e) { log('error', `engine port could not be handed to the window: ${e.message}`); return; }
     renderer.connected = { gen: engine.readyGen, doc: renderer.doc };
     log('info', `engine port connected (engine generation ${engine.readyGen}, document ${renderer.doc})`);
+  }
+
+  // Live memecoin actions need a native confirmation that the renderer cannot click through.
+  async function confirmLive(what, detail) {
+    if (TEST) { log('warn', `live action refused: no confirmation dialog in a test run (${what})`); return false; }
+    const opts = { type: 'warning', buttons: ['Cancel', 'Confirm'], defaultId: 0, cancelId: 0, noLink: true, title: 'AXON: live trading', message: `Confirm: ${what}?`, detail };
+    const { response } = win && !win.isDestroyed() && win.isVisible() ? await dialog.showMessageBox(win, opts) : await dialog.showMessageBox(opts);
+    log('info', `live action ${response === 1 ? 'confirmed' : 'cancelled'}: ${what}`);
+    return response === 1;
   }
 
   // Destructive engine actions need a native confirmation that the renderer cannot click through.
