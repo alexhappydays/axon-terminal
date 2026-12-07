@@ -14,7 +14,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const UA_ERROR = 'SEC EDGAR needs a declared User-Agent with your contact email (SEC fair-access rule). Set it in Settings › Data sources.';
+const UA_ERROR = 'SEC EDGAR needs a declared User-Agent with your contact email (SEC fair-access rule). Set it in Settings (F7) › API keys › SEC EDGAR contact, for example: Jane Doe jane@example.com';
 const TICKERS_URL = 'https://www.sec.gov/files/company_tickers_exchange.json';
 const H = 3600e3;
 const TTL = { tickers: 24 * H, submissions: 6 * H, facts: 24 * H };

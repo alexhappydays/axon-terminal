@@ -48,3 +48,11 @@ test('engine handlers: re-validate and always act as the user', async () => {
   await H['meme:flatten']();
   assert.deepEqual(calls.map((c) => c[c.length - 1]), ['user', 'user', 'user', 'user']);
 });
+
+test('SEC contact accepts "Name email" (its own placeholder) but still requires an email', () => {
+  assert.equal(v('keys:set', { name: 'secContact', value: 'Jane Doe jane@example.com' }).ok, true);
+  assert.equal(v('keys:set', { name: 'secContact', value: 'jane@example.com' }).ok, true);
+  assert.equal(v('keys:set', { name: 'secContact', value: 'Jane Doe' }).ok, false);
+  assert.equal(v('keys:set', { name: 'secContact', value: 'Jane\tjane@example.com' }).ok, false);
+  assert.equal(v('keys:set', { name: 'anthropic', value: 'sk ant' }).ok, false, 'other keys still refuse spaces');
+});

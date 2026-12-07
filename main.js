@@ -255,7 +255,10 @@ const VALIDATORS = {
     const name = oneOf(a.name, 'name', SECRET_NAMES);
     const value = typeof a.value === 'string' ? a.value.trim() : a.value == null ? '' : fail('value must be a string');
     if (value.length > 4096) fail('value is longer than 4096 characters');
-    if (/[\x00-\x1f\x7f\s]/.test(value)) fail('value contains spaces or control characters');
+    // The SEC contact is "Name email" by design (SEC fair-access User-Agent), so it alone may contain
+    // single spaces; it must still be printable ASCII and include an email address.
+    if (name === 'secContact') { if (value && (!/^[\x20-\x7e]+$/.test(value) || /\s{2,}/.test(value) || !/[^\s@]+@[^\s@]+\.[A-Za-z]{2,}/.test(value))) fail('the SEC contact is your name and email, for example: Jane Doe jane@example.com'); }
+    else if (/[\x00-\x1f\x7f\s]/.test(value)) fail('value contains spaces or control characters');
     if (value && name === 'discord' && !/^https:\/\/(discord\.com|discordapp\.com|ptb\.discord\.com|canary\.discord\.com)\/api\/webhooks\/\d+\/[\w-]+$/.test(value)) fail('a Discord webhook URL looks like https://discord.com/api/webhooks/<id>/<token>');
     if (value && name === 'telegram' && !/^\d{5,}:[\w-]{30,}$/.test(value)) fail('a Telegram bot token looks like 123456789:AA… (from BotFather)');
     if (value && name === 'solRpc' && !/^https:\/\/[A-Za-z0-9.-]+(:\d{1,5})?(\/[\x21-\x7e]*)?$/.test(value)) fail('a Solana RPC URL starts with https:// (for example a Helius or QuickNode mainnet URL)');

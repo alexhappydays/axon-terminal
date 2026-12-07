@@ -124,7 +124,7 @@ test('no declared User-Agent: every network method fails closed with the fair-ac
     const { e, request } = make({ ua });
     assert.equal(e.configured(), false);
     for (const call of [() => e.tickers(), () => e.cikFor('AAPL'), () => e.profile('AAPL'), () => e.filings('AAPL'), () => e.financials('AAPL')]) {
-      await assert.rejects(call, (err) => err.message === 'SEC EDGAR needs a declared User-Agent with your contact email (SEC fair-access rule). Set it in Settings › Data sources.');
+      await assert.rejects(call, (err) => err.message === 'SEC EDGAR needs a declared User-Agent with your contact email (SEC fair-access rule). Set it in Settings (F7) › API keys › SEC EDGAR contact, for example: Jane Doe jane@example.com');
     }
     assert.equal(request.calls.length, 0);
     assert.equal(e.status().requests, 0);
