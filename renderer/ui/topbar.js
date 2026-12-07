@@ -147,7 +147,8 @@ export function mountTopbar(root) {
   // Market mode switcher (display only: never changes environment, orders, agents or risk limits).
   const modeSw = h('div.tb-mode', { role: 'tablist', 'aria-label': 'Market mode' }, MODES.map((m) => h('button', { type: 'button', role: 'tab', dataset: { m }, title: MODE_TIP[m], onclick: () => setMode(m) }, m)));
   els.mode = modeSw;
-  const row1 = h('div.tb-row1', h('span.tb-brand', 'AXIOM', h('i'), h('em', 'TERMINAL')), modeSw, nav, h('span.tb-drag'), cmdB, ws, envB, liveB, riskB, winB);
+  const restB = h('button.tb-rest', { type: 'button', title: 'Rest screen (F9): a calm scene while everything keeps running', onclick: () => showView('rest') }, h('i'), 'REST');
+  const row1 = h('div.tb-row1', h('span.tb-brand', 'AXIOM', h('i'), h('em', 'TERMINAL')), modeSw, nav, h('span.tb-drag'), cmdB, restB, ws, envB, liveB, riskB, winB);
   els.nav = nav; els.ws = ws; els.env = envB; els.live = liveB; els.risk = riskB;
 
   // Clocks + board

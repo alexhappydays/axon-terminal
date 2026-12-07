@@ -122,6 +122,8 @@ export const COMMANDS = [
   { code: 'ONC', desc: 'On-chain intelligence', run: () => nav('onchain') },
   { code: 'MEME', desc: 'Solana memecoin desk (paper by default; live behind the live gate)', run: () => nav('meme') },
   { code: 'SOL', desc: 'Solana memecoin desk', run: () => nav('meme') },
+  { code: 'REST', desc: 'Rest screen: calm full-window scene; everything keeps running (F9, Esc to return)', run: () => nav('rest') },
+  { code: 'ZEN', desc: 'Rest screen', run: () => nav('rest') },
   { code: 'AI', desc: 'AI Command Center (agents)', run: () => nav('agents') },
   { code: 'PORT', desc: 'Portfolio and performance', run: () => nav('portfolio') },
   { code: 'RES', desc: 'Research', run: () => nav('research') },
@@ -324,7 +326,7 @@ export function showHelp() {
   const views = listViews();
   const keys = ['F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7'].map((k) => { const id = viewForKey(k, views); return [k, id ? (views.find((v) => v.id === id)?.title || id.toUpperCase()) : 'not available']; });
   const rows = [
-    ...keys, ['F8', 'This reference'], ['/  or  Ctrl+K', 'Command line'], ['Ctrl+Shift+K', 'Kill switch (confirmation)'],
+    ...keys, ['F8', 'This reference'], ['F9', 'Rest screen (Esc to return)'], ['/  or  Ctrl+K', 'Command line'], ['Ctrl+Shift+K', 'Kill switch (confirmation)'],
     ['Esc', 'Close overlay / restore maximized panel'], ['↑ ↓ PgUp PgDn Home End', 'Move in the focused table'], ['Enter', 'Open the row under the cursor'],
     ['Double-click panel header', 'Maximize / restore'], ['Drag splitter', 'Resize panes (saved in the workspace)'],
   ];
