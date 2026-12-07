@@ -20,6 +20,9 @@ const JUP = 'https://api.jup.ag/swap/v2';
 // 60/min, pairs/tokens 300/min; Jupiter keyless 0.5 req/s (key: higher); public RPC is strict.
 http.configureHost('api.dexscreener.com', { perMin: 55, conc: 2 });
 http.configureHost('api.jup.ag', { perMin: 28, conc: 1 });
+// GeckoTerminal keyless public API: ~10 calls/min shared per IP (CoinGecko docs). Stay well below.
+http.configureHost('api.geckoterminal.com', { perMin: 6, conc: 1 });
+const GT = 'https://api.geckoterminal.com/api/v2';
 
 class Health {
   constructor(sources) { this.s = {}; for (const k of sources) this.s[k] = { source: k, status: 'UNKNOWN', lastOk: null, lastErrAt: null, lastErr: null, errors: 0, ms: null }; }
@@ -87,6 +90,7 @@ class SolanaData {
   constructor({ getConfig = () => ({}), request = http.request, now = Date.now } = {}) {
     this.getConfig = getConfig; this.req = request; this.now = now;
     this.health = new Health(['dexscreener', 'jupiter', 'rpc']);
+    this.gt = { lastAt: 0, lastOk: null, lastErr: null, cache: [] };
     this.quarantined = 0;
     this.rpcId = 0;
   }
@@ -118,6 +122,26 @@ class SolanaData {
       } catch { /* recorded in health; the other feeds continue */ }
     }
     return [...seen];
+  }
+
+  /**
+   * Actively traded Solana tokens from GeckoTerminal's trending pools (discovery only: every number the
+   * strategy uses still comes from DexScreener). Polled at most once a minute; failures never affect
+   * the three trading feeds' health, they only leave this list empty.
+   */
+  async trending(now = this.now()) {
+    if (now - this.gt.lastAt < 60e3) return this.gt.cache;
+    this.gt.lastAt = now;
+    try {
+      const r = await this.req({ url: `${GT}/networks/solana/trending_pools?page=1`, retries: 1, headers: { accept: 'application/json' } });
+      const out = new Set();
+      for (const p of (r.data && Array.isArray(r.data.data) ? r.data.data : [])) {
+        const id = p && p.relationships && p.relationships.base_token && p.relationships.base_token.data && p.relationships.base_token.data.id;
+        if (typeof id === 'string' && id.startsWith('solana_')) { const m = id.slice(7); if (/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(m)) out.add(m); }
+      }
+      this.gt.cache = [...out]; this.gt.lastOk = now; this.gt.lastErr = null;
+    } catch (e) { this.gt.lastErr = String(e.message || e).slice(0, 160); }
+    return this.gt.cache;
   }
 
   /** Deepest allowed-quote pair per mint, 30 mints per request. */

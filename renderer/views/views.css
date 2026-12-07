@@ -366,8 +366,9 @@ canvas.vcv { display: block; width: 100%; height: 100%; }
 .mm-ell { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
 .mm-warn { padding: 6px 8px; color: var(--v-orange); font: 10.5px var(--v-mono); border-bottom: 1px solid var(--v-line); white-space: normal; }
 .mm-foot { padding: 6px 8px; font: 10.5px var(--v-mono); white-space: normal; }
-.mm-params { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 14px; padding: 8px; }
-.mm-params label { display: grid; grid-template-columns: 1fr 90px 34px; align-items: center; gap: 6px; font: 10.5px var(--v-mono); color: var(--v-mut); }
+.mm-params { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 4px 14px; padding: 8px; }
+.mm-params label { display: grid; grid-template-columns: minmax(0, 1fr) 84px 30px; align-items: center; gap: 6px; font: 10.5px var(--v-mono); color: var(--v-mut); white-space: nowrap; }
+.mm-params label > span:first-child { overflow: hidden; text-overflow: ellipsis; }
 .mm-params input { width: 100%; }
 .mm-tabs button { height: 16px; }
 

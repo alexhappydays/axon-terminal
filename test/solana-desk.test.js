@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { MemeDesk } = require('../engine/solana/desk');
+const { MemeDesk, isDefiniteNoRoute } = require('../engine/solana/desk');
 const { SolMock, token, newSecret, trackOrders, memStore } = require('./harness/solana-mock');
 
 function rig({ tokens = [token()], secrets = {}, killed = false, cfg = {}, dataDir = null } = {}) {
@@ -176,4 +176,99 @@ test('live: an approval that is no longer valid is refused; an unknown send outc
   assert.equal(R.desk.books.live.open().length, 1);
   assert.equal(R.desk.books.live.open()[0].tokens, 999_000n);
   assert.equal(R.mock.executed.length, execBefore, 'reconciliation never re-sends');
+});
+
+test('discovery: GeckoTerminal trending tokens are tracked (even when DexScreener lists miss them); outage is harmless', async () => {
+  const R = rig({ tokens: [token({ mint: 'Trend111111111111111111111111111111111111', symbol: 'TRND', trending: true, trendingOnly: true })] });
+  await cycle(R.desk);
+  const st = R.desk.status();
+  assert.equal(st.discovery.trending, 1);
+  assert.ok(st.candidates.some((c) => c.symbol === 'TRND'), 'a token only GeckoTerminal knows is scanned');
+  assert.equal(R.desk.books.paper.open().length, 1, 'and can be traded on DexScreener/Jupiter data');
+  const R2 = rig(); R2.mock.fail['api.geckoterminal.com'] = 503;
+  await cycle(R2.desk);
+  assert.equal(R2.desk.status().discovery.trendingError != null, true);
+  assert.equal(R2.desk.status().health.dexscreener.status, 'READY', 'a GeckoTerminal outage never degrades the trading feeds');
+  assert.equal(R2.desk.books.paper.open().length, 1);
+});
+
+// ---------------------------------------------------------------- review fixes (regressions)
+const liveRig = async () => {
+  const { secret } = newSecret();
+  const R = rig({ secrets: { solWallet: secret }, cfg: { liveCapSol: 0.1, liveAuthorized: true } });
+  const b = R.desk.books.paper;
+  for (let i = 0; i < 110; i++) { const p = b.intent({ mint: `M${i}`, symbol: 'X', strategy: 'survivor-momentum', version: 2, lamports: 100_000_000n, entryLiq: 1, rationale: '', invalidation: '', score: 1 }); b.filled(p.id, { cost: 100_000_000n, tokens: 1n }); b.close(p.id, { exit: 120_000_000n, reason: 'T' }); }
+  b.closed.forEach((p, i) => { p.closedAt = Date.now() - (i + 1) * 3 * 3600e3; });
+  await R.desk.selfTest(); assert.equal(R.desk.configure({ env: 'live' }).ok, true);
+  return R;
+};
+
+test('only a definite "no route" counts toward NO_SELL_ROUTE; rate limits and outages never book a fake total loss', async () => {
+  assert.equal(isDefiniteNoRoute(Object.assign(new Error('x'), { status: 400 })), true);
+  assert.equal(isDefiniteNoRoute(new Error('jupiter: no route')), true);
+  for (const st of [429, 503, 408, undefined]) assert.equal(isDefiniteNoRoute(Object.assign(new Error('api.jup.ag: HTTP ' + st), { status: st })), false, String(st));
+  const R = rig();
+  await cycle(R.desk);
+  assert.equal(R.desk.books.paper.open().length, 1);
+  R.mock.fail['api.jup.ag'] = 429;
+  for (let i = 0; i < 5; i++) await R.desk.managePositions();
+  assert.equal(R.desk.books.paper.open().length, 1, 'still open after 5 rate-limited checks');
+  assert.equal(R.desk.books.paper.closed.length, 0);
+  delete R.mock.fail['api.jup.ag'];
+  R.mock.tokens.get(token().mint).sellable = false;      // now a real no-route answer
+  for (let i = 0; i < 3; i++) await R.desk.managePositions();
+  assert.match(R.desk.books.paper.closed[0].exitReason, /NO_SELL_ROUTE/);
+});
+
+test('a transient feed error during safety checks does not blacklist the token', async () => {
+  const R = rig();
+  const tick = () => new Promise((r) => setTimeout(r, 3));   // distinct snapshot timestamps (dupes are ignored by design)
+  await R.desk.probe(); await R.desk.discover(); await R.desk.refresh(); await tick();
+  R.mock.fail['rpc.test'] = 503;
+  await R.desk.refresh(); await tick();
+  assert.equal(R.desk.books.paper.open().length, 0);
+  assert.equal(R.desk.safetyCache.has(token().mint), false, 'transient failure not cached');
+  delete R.mock.fail['rpc.test'];
+  await R.desk.probe(); await tick(); await R.desk.refresh();
+  assert.equal(R.desk.books.paper.open().length, 1, 'enters once the feed is back: ' + JSON.stringify(R.desk.status().candidates.map((c) => [c.stage, c.reasons.slice(0, 2)])));
+});
+
+test('live: reconcile never voids a buy whose send is still in flight (no orphaned tokens)', async () => {
+  const R = await liveRig();
+  await cycle(R.desk);
+  const pr = R.desk.status().proposals[0];
+  R.mock.executeMode = 'slow';
+  const pending = R.desk.decide(pr.id, true);
+  await new Promise((r) => setTimeout(r, 50));
+  const p = R.desk.books.live.pending()[0];
+  assert.ok(p, 'intent recorded before send');
+  p.opened -= 60000;                                   // looks old enough to reconcile
+  await R.desk.reconcile();
+  assert.ok(R.desk.books.live.get(p.id), 'still tracked while its send is in flight');
+  R.mock.releaseExecute(); await pending;
+  assert.equal(R.desk.books.live.open().length, 1, 'the landed buy is an open position');
+});
+
+test('the same position is never sold twice (flatten racing the exit loop)', async () => {
+  const R = await liveRig();
+  await cycle(R.desk);
+  await R.desk.decide(R.desk.status().proposals[0].id, true);
+  assert.equal(R.desk.books.live.open().length, 1);
+  const sellsBefore = R.mock.executed.length;
+  R.mock.tokens.get(token().mint).solPerToken *= 1.5;   // exit loop wants to take profit
+  R.mock.executeMode = 'slow';
+  const a = R.desk.managePositions(), b = R.desk.flatten('live');
+  await new Promise((r) => setTimeout(r, 50));
+  R.mock.releaseExecute(); await Promise.all([a, b]);
+  assert.equal(R.mock.executed.length - sellsBefore, 1, 'exactly one sell sent');
+  assert.equal(R.desk.books.live.closed.length, 1);
+});
+
+test('snapshots are written once per refresh, not once per token', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'meme-'));
+  const R = rig({ dataDir: dir, tokens: [token(), token({ mint: 'Second111111111111111111111111111111111111', symbol: 'TWO' })] });
+  const orig = fs.appendFileSync; let calls = 0;
+  fs.appendFileSync = (...a) => { calls++; return orig(...a); };
+  try { await R.desk.discover(); await R.desk.refresh(); } finally { fs.appendFileSync = orig; }
+  assert.equal(calls, 1);
 });

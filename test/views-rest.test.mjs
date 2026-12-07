@@ -43,3 +43,9 @@ test('scene layout is deterministic; REST is registered with a container, comman
   const src = fs.readFileSync(new URL('../renderer/views/rest.js', import.meta.url), 'utf8');
   assert.ok(src.indexOf("window.addEventListener('keydown'") > src.indexOf('function leave()'), 'F9 listener is registered at module load, not inside mount()');
 });
+
+test('a live buy that goes PENDING -> OPEN still produces an entry card', () => {
+  const a = snap({ live: book([{ id: 'l1', symbol: 'MOO', status: 'PENDING' }]) });
+  const b = snap({ live: book([{ id: 'l1', symbol: 'MOO', status: 'OPEN', costSol: 0.05, strategy: 's' }]) });
+  assert.deepEqual(memeEvents(a, b).map((e) => e.title), ['LIVE entry · MOO']);
+});

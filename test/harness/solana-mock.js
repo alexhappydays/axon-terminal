@@ -49,11 +49,15 @@ class SolMock {
     if (this.fail[u.host]) throw this.err(this.fail[u.host], 'mock outage');
     const ok = (data) => ({ data, status: 200 });
     if (u.host === 'api.dexscreener.com') {
-      if (/^\/token-(profiles|boosts)/.test(u.pathname)) return ok([...this.tokens.values()].map((t) => ({ chainId: 'solana', tokenAddress: t.mint })).concat([{ chainId: 'ethereum', tokenAddress: '0xabc' }]));
+      if (/^\/token-(profiles|boosts)/.test(u.pathname)) return ok([...this.tokens.values()].filter((t) => !t.trendingOnly).map((t) => ({ chainId: 'solana', tokenAddress: t.mint })).concat([{ chainId: 'ethereum', tokenAddress: '0xabc' }]));
       if (u.pathname.startsWith('/tokens/v1/solana/')) {
         const mints = u.pathname.split('/').pop().split(',');
         return ok(mints.map((m) => this.tokens.get(m)).filter(Boolean).map((t) => this.pair(t)).concat([{ chainId: 'solana', pairAddress: 'X', baseToken: { address: mints[0] }, priceNative: 'bad' }]));
       }
+    }
+    if (u.host === 'api.geckoterminal.com' && u.pathname === '/api/v2/networks/solana/trending_pools') {
+      return ok({ data: [...this.tokens.values()].filter((t) => t.trending).map((t) => ({ id: `solana_P${t.mint}`, type: 'pool', relationships: { base_token: { data: { id: `solana_${t.mint}`, type: 'token' } } } }))
+        .concat([{ id: 'eth_x', relationships: { base_token: { data: { id: 'eth_0xabc' } } } }, { id: 'bad' }]) });
     }
     if (u.host === 'api.jup.ag' && u.pathname === '/swap/v2/order') {
       const inM = u.searchParams.get('inputMint'), outM = u.searchParams.get('outputMint'), amt = BigInt(u.searchParams.get('amount')), taker = u.searchParams.get('taker');
@@ -71,6 +75,7 @@ class SolMock {
     }
     if (u.host === 'api.jup.ag' && u.pathname === '/swap/v2/execute') {
       if (this.executeMode === 'throw') throw this.err(undefined, 'socket hang up');
+      if (this.executeMode === 'slow') await new Promise((r) => { this.releaseExecute = r; });
       if (this.executeMode === 'expired') return ok({ status: 'Failed', code: -1005, error: 'expired' });
       this.executed.push(body);
       // Settle the swap in the mock wallet so balance-delta accounting can be tested.

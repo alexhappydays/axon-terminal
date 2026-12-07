@@ -24,6 +24,12 @@ const livegate = require('./livegate');
 const { loadWallet } = require('./signer');
 
 const MIN = 60e3;
+/** True when an order error is a definite statement about the token (no route), not a transport problem. */
+function isDefiniteNoRoute(e) {
+  const st = e && e.status;
+  if (st && st >= 400 && st < 500 && st !== 408 && st !== 429) return true;
+  return /no route|no routes|could not find any route/i.test(String(e && e.message));
+}
 const DISCOVERY = ['token-profiles', 'token-boosts-latest', 'token-boosts-top'];
 
 function defaultConfig() {
@@ -46,6 +52,8 @@ class MemeDesk {
     this.history = new Map(); this.tracked = new Map(); this.candidates = new Map();
     this.safetyCache = new Map(); this.noRoute = new Map();
     this.decisions = []; this.proposals = new Map();
+    this.inflight = new Set();   // position ids with a live send in progress: reconcile must not touch them
+    this.exiting = new Set();    // position ids being exited: never sell the same position twice
     this.timers = []; this.busy = {}; this.lastTick = {};
     this.walletState = { set: false, address: null, error: null }; this.wallet = null; this.walletLamports = null;
     this.adapter = null;
@@ -144,7 +152,11 @@ class MemeDesk {
 
   async discover() {
     const t = this.now();
-    for (const m of await this.data.discover(DISCOVERY)) if (!this.tracked.has(m)) this.tracked.set(m, t);
+    // GeckoTerminal trending first: actively traded tokens. DexScreener profiles/boosts mostly list
+    // promoted tokens, many old or dead, which starved the strategy of candidates.
+    const trending = await this.data.trending(t);
+    for (const m of [...trending, ...await this.data.discover(DISCOVERY)]) if (!this.tracked.has(m)) this.tracked.set(m, t);
+    for (const m of trending) this.tracked.set(m, t);   // still trending: keep it from expiring
     const held = new Set([...this.books.paper.positions, ...this.books.live.positions].map((p) => p.mint));
     const drop = (m) => { this.tracked.delete(m); this.history.delete(m); this.candidates.delete(m); };
     for (const [m, at] of this.tracked) if (!held.has(m) && t - at > this.cfg.trackTtlMin * MIN) drop(m);
@@ -152,12 +164,14 @@ class MemeDesk {
     if (over > 0) [...this.tracked.entries()].filter(([m]) => !held.has(m)).sort((a, b) => a[1] - b[1]).slice(0, over).forEach(([m]) => drop(m));
   }
 
-  record(p) {
-    if (!this.cfg.recordSnapshots || !this.snapDir) return;
+  /** One append per refresh (not per token). */
+  record(snaps) {
+    if (!this.cfg.recordSnapshots || !this.snapDir || !snaps.length) return;
+    const p = snaps[0];
     try {
       fs.mkdirSync(this.snapDir, { recursive: true });
       const day = new Date(p.t).toISOString().slice(0, 10);
-      fs.appendFileSync(path.join(this.snapDir, `snap-${day}.jsonl`), JSON.stringify(p) + '\n');
+      fs.appendFileSync(path.join(this.snapDir, `snap-${day}.jsonl`), snaps.map((x) => JSON.stringify(x)).join('\n') + '\n');
       if (this.lastPrune !== day) {
         this.lastPrune = day;
         const cutoff = new Date(p.t - 14 * 86400e3).toISOString().slice(0, 10);
@@ -173,10 +187,10 @@ class MemeDesk {
     const pairs = await this.data.bestPairs(mints, this.strat().quotes);
     const now = this.now();
     const sc = { ...this.strat(), __clamped: true };
-    const passing = [];
+    const passing = [], fresh = [];
     for (const [mint, snap] of pairs) {
       const h = this.history.get(mint) || [];
-      if (!h.length || snap.t > h[h.length - 1].t) { h.push(snap); if (h.length > 360) h.splice(0, h.length - 360); this.history.set(mint, h); this.record(snap); }
+      if (!h.length || snap.t > h[h.length - 1].t) { h.push(snap); if (h.length > 360) h.splice(0, h.length - 360); this.history.set(mint, h); fresh.push(snap); }
       const d = strategy.evaluate(h, sc, now);
       if (!d) continue;
       const holding = held.includes(mint);
@@ -186,6 +200,7 @@ class MemeDesk {
         stage: holding ? 'HOLDING' : keepStage ? prev.stage : d.pass ? 'SIGNAL' : 'FILTERED', reasons: holding ? ['position open: managed by exit rules'] : keepStage ? prev.reasons : d.reasons });
       if (d.pass && !holding) passing.push(d);
     }
+    this.record(fresh);
     passing.sort((a, b) => b.score - a.score);
     for (const d of passing) { const r = await this.tryEnter(d); if (r !== 'SKIP') break; }
     // expire stale live proposals
@@ -226,6 +241,8 @@ class MemeDesk {
     const lamports = BigInt(Math.floor(sizeFor(ctx0, r) * 1e9));
     if (!safety || now - safety.t >= 10 * MIN) {
       safety = (await runSafety(this.data, d.mint, lamports, this.safetyCfg())).report;
+      // A transient failure (network, rate limit, 5xx) says nothing about the token: don't blacklist it.
+      if (safety.transient) { this.setStage(d.mint, 'RISK_BLOCKED', ['safety check could not complete (feed error); will retry', ...safety.reasons]); return 'REJECTED'; }
       this.safetyCache.set(d.mint, safety);
       if (!safety.passed) { this.note(d.mint, d.symbol, 'SAFETY', false, safety.reasons, d.score); this.setStage(d.mint, 'UNSAFE', safety.reasons); return 'REJECTED'; }
     }
@@ -255,7 +272,10 @@ class MemeDesk {
       b.filled(p.id, { cost: fill.cost, tokens: fill.tokens });
     } else {
       const before = this.walletLamports;
-      const res = await new LiveSwap({ data: this.data, wallet: this.wallet, log: this.log }).buy(d.mint, lamports, quote);
+      this.inflight.add(p.id);
+      let res;
+      try { res = await new LiveSwap({ data: this.data, wallet: this.wallet, log: this.log }).buy(d.mint, lamports, quote); }
+      finally { this.inflight.delete(p.id); }
       this.audit('meme-live-buy', { id: p.id, mint: d.mint, ok: res.ok, uncertain: res.uncertain, sig: res.sig, error: res.error || null });
       if (!res.ok) {
         if (res.uncertain) { b.unknown(p.id); this.log('error', `[meme] LIVE BUY OUTCOME UNKNOWN ${d.symbol}: reconciling from chain`); }
@@ -305,7 +325,12 @@ class MemeDesk {
       for (const p of b.open()) {
         let quote = null, value = null;
         try { quote = await this.data.order(p.mint, SOL_MINT, p.tokens); value = env === 'paper' ? b.netSell(quote) : quote.outAmount; this.noRoute.set(p.id, 0); }
-        catch { this.noRoute.set(p.id, (this.noRoute.get(p.id) || 0) + 1); }
+        catch (e) {
+          // Only a definite answer ("no route" / 4xx about this token) counts toward NO_SELL_ROUTE. A rate
+          // limit, timeout or outage says nothing about the token: hold and try again next check.
+          if (isDefiniteNoRoute(e)) this.noRoute.set(p.id, (this.noRoute.get(p.id) || 0) + 1);
+          else this.log('warn', `[meme] ${p.symbol}: sell quote unavailable (${String(e.message).slice(0, 80)}); holding`);
+        }
         if (value != null) b.mark(p.id, value);
         const snap = (this.history.get(p.mint) || []).slice(-1)[0];
         const why = strategy.decideExit({ cost: p.cost, peak: p.peak, opened: p.opened, entryLiq: p.entryLiq }, { value, liq: snap ? snap.liq : null, now: this.now(), noRoute: this.noRoute.get(p.id) || 0 }, this.cfg.exits);
@@ -315,7 +340,13 @@ class MemeDesk {
   }
 
   async exit(env, p, reason, quote) {
+    if (this.exiting.has(p.id)) return;
+    this.exiting.add(p.id);
+    try { await this.exitOnce(env, p, reason, quote); } finally { this.exiting.delete(p.id); }
+  }
+  async exitOnce(env, p, reason, quote) {
     const b = this.books[env];
+    if (!b.get(p.id) || b.get(p.id).status !== 'OPEN') return;   // already closed by another path
     let q = quote;
     if (!q || this.now() - q.t > 3000) { try { q = await this.data.order(p.mint, SOL_MINT, p.tokens, { priority: 'high' }); } catch { q = null; } }
     if (!q) {
@@ -344,6 +375,7 @@ class MemeDesk {
   async reconcile() {
     const b = this.books.live;
     for (const p of b.pending()) {
+      if (this.inflight.has(p.id)) continue;                       // a send is still in progress
       if (this.now() - p.opened < 20e3 && p.status === 'PENDING') continue;
       try {
         const bal = await this.data.tokenBalance(this.wallet.address, p.mint);
@@ -376,7 +408,7 @@ class MemeDesk {
     return {
       t: now, cfg: this.publicCfg(), running: this.timers.length > 0, killed: this.killed(),
       strategy: strategy.STRATEGY, health: this.data.health.view(120e3, now), quarantined: this.data.quarantined, lastTick: this.lastTick,
-      tracked: this.tracked.size, candidates: cands, decisions: this.decisions.slice(0, 80),
+      tracked: this.tracked.size, discovery: { trending: this.data.gt.cache.length, trendingOkAt: this.data.gt.lastOk, trendingError: this.data.gt.lastErr }, candidates: cands, decisions: this.decisions.slice(0, 80),
       proposals: [...this.proposals.values()].map((p) => ({ id: p.id, t: p.t, mint: p.mint, symbol: p.symbol, score: p.score, sizeSol: Number(p.lamports) / 1e9, reasons: p.decision.reasons, expiresIn: Math.max(0, 60e3 - (now - p.t)) })),
       paper: this.books.paper.view(), live: this.books.live.view(),
       wallet: { ...this.walletState, balanceSol: this.walletLamports == null ? null : Number(this.walletLamports) / 1e9 },
@@ -385,4 +417,4 @@ class MemeDesk {
   }
 }
 
-module.exports = { MemeDesk, defaultConfig };
+module.exports = { MemeDesk, defaultConfig, isDefiniteNoRoute };

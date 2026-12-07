@@ -9,6 +9,9 @@
 //   catches transfer taxes, honeypots (no sell route) and thin books.
 const { SOL_MINT } = require('./data');
 
+// A transport failure (network, timeout, rate limit, 5xx) is not evidence about the token.
+const isTransient = (e) => { const st = e && e.status; return !st || st === 408 || st === 429 || st >= 500; };
+
 const SAFETY_DEFAULTS = Object.freeze({ requireMintRevoked: true, requireFreezeRevoked: true, maxTop10ExLargestPct: 30, maxRoundTripLossPct: 6, maxImpactPct: 2 });
 
 function roundTripLossPct(inLamports, backLamports) {
@@ -26,6 +29,7 @@ function topShare(balances, supply, n = 10, skip = 1) {
 async function runSafety(data, mint, lamports, cfg = SAFETY_DEFAULTS) {
   const c = { ...SAFETY_DEFAULTS, ...cfg };
   const reasons = [];
+  let transient = false;
   const rep = { mint, t: Date.now(), mintRevoked: null, freezeRevoked: null, top10ExLargest: null, roundTripLoss: null, impact: null, decimals: null, passed: false, reasons };
   try {
     const info = await data.mintInfo(mint);
@@ -40,9 +44,9 @@ async function runSafety(data, mint, lamports, cfg = SAFETY_DEFAULTS) {
         rep.top10ExLargest = topShare(await data.largestAccounts(mint), info.supply, 10, 1);
         if (rep.top10ExLargest == null) reasons.push('holder concentration unknown');
         else if (rep.top10ExLargest > c.maxTop10ExLargestPct) reasons.push(`top-10 holders (ex-pool) own ${rep.top10ExLargest.toFixed(1)}% > ${c.maxTop10ExLargestPct}%`);
-      } catch (e) { reasons.push(`holder check failed: ${String(e.message).slice(0, 80)}`); }
+      } catch (e) { if (isTransient(e)) transient = true; reasons.push(`holder check failed: ${String(e.message).slice(0, 80)}`); }
     }
-  } catch (e) { reasons.push(`mint check failed: ${String(e.message).slice(0, 80)}`); }
+  } catch (e) { if (isTransient(e)) transient = true; reasons.push(`mint check failed: ${String(e.message).slice(0, 80)}`); }
 
   let entry = null;
   if (!reasons.length) {
@@ -53,9 +57,13 @@ async function runSafety(data, mint, lamports, cfg = SAFETY_DEFAULTS) {
       const back = await data.order(mint, SOL_MINT, entry.outAmount);
       rep.roundTripLoss = roundTripLossPct(lamports, back.outAmount);
       if (rep.roundTripLoss > c.maxRoundTripLossPct) reasons.push(`round-trip loss ${rep.roundTripLoss.toFixed(2)}% > ${c.maxRoundTripLossPct}% (tax/honeypot/thin)`);
-    } catch (e) { reasons.push(`no executable route: ${String(e.message).slice(0, 80)}`); }
+    } catch (e) {
+      if (isTransient(e) && !/no route/i.test(String(e.message))) { transient = true; reasons.push(`quote unavailable: ${String(e.message).slice(0, 80)}`); }
+      else reasons.push(`no executable route: ${String(e.message).slice(0, 80)}`);
+    }
   }
   rep.passed = reasons.length === 0;
+  rep.transient = !rep.passed && transient;
   return { report: rep, entry };
 }
 

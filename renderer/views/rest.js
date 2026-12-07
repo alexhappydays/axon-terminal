@@ -25,7 +25,8 @@ export function memeEvents(prev, next) {
   for (const env of ['paper', 'live']) {
     const a = prev[env], b = next[env];
     if (!a || !b) continue;
-    const had = new Set(a.positions.map((p) => p.id)), closedBefore = new Set(a.closed.map((p) => p.id));
+    // Compare OPEN positions: a live buy is PENDING first and only becomes OPEN when it lands.
+    const had = new Set(a.positions.filter((p) => p.status === 'OPEN').map((p) => p.id)), closedBefore = new Set(a.closed.map((p) => p.id));
     for (const p of b.positions) if (!had.has(p.id) && p.status === 'OPEN') out.push({ tone: 'in', title: `${env === 'live' ? 'LIVE' : 'Paper'} entry · ${p.symbol}`, body: `${p.costSol == null ? '' : p.costSol.toFixed(4) + ' SOL · '}${p.strategy}` });
     for (const p of b.closed) if (!closedBefore.has(p.id)) out.push({ tone: p.pnlSol > 0 ? 'up' : 'dn', title: `${env === 'live' ? 'LIVE' : 'Paper'} exit · ${p.symbol}`, body: `${p.pnlSol == null ? '' : (p.pnlSol >= 0 ? '+' : '−') + Math.abs(p.pnlSol).toFixed(4) + ' SOL · '}${String(p.exitReason || '').split(' ')[0]}` });
   }

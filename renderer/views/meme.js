@@ -43,7 +43,7 @@ export const FIELDS = [
 // =====================================================================================
 // View
 // =====================================================================================
-const V = { visible: false, dirty: true, els: null, sel: null, sort: { key: null, dir: -1 }, tab: 'open', timer: null, busy: false };
+const V = { visible: false, dirty: true, els: null, sel: null, sort: { key: null, dir: -1 }, tab: 'open', timer: null };
 const td = (text, c = '') => h(`td${c ? '.' + c.split(' ').filter(Boolean).join('.') : ''}`, text);
 const open = (url) => { if (/^https:\/\//.test(String(url || ''))) invoke('open:external', String(url)).catch(() => {}); };
 function panel(title, { cls = '', tools = null } = {}) {
@@ -51,16 +51,19 @@ function panel(title, { cls = '', tools = null } = {}) {
   const el = h(`section.vp${cls ? '.' + cls : ''}`, h('header.vp-h', h('span.vp-t', title), meta, tools ? h('span.vp-tools', tools) : null), body);
   return { el, body, meta };
 }
+// Actions never drop each other: only the same action already in flight is skipped (double clicks).
+const inflight = new Set();
 async function act(ch, arg, okMsg) {
-  if (V.busy) return null;
-  V.busy = true;
+  const key = ch + JSON.stringify(arg ?? null);
+  if (inflight.has(key)) return null;
+  inflight.add(key);
   try {
     const r = await invoke(ch, arg);
     if (r && r.ok === false) toast(r.reason || 'refused', 'error'); else if (okMsg) toast(okMsg, 'ok');
     const s = await invoke('meme:status').catch(() => null);
     if (s) { state.meme = s; V.dirty = true; schedule(); }
     return r;
-  } catch (e) { toast(e.message, 'error'); return null; } finally { V.busy = false; }
+  } catch (e) { toast(e.message, 'error'); return null; } finally { inflight.delete(key); }
 }
 
 function mount(root) {
@@ -98,7 +101,26 @@ function mount(root) {
   gate.meta.appendChild(selfBtn);
   const pos = panel('Positions', { cls: 'mm-pos', tools: h('span.vseg.mm-tabs', ...['open', 'closed', 'perf', 'params'].map((t) => h('button', { type: 'button', 'data-t': t, onclick: () => { V.tab = t; V.dirty = true; schedule(); } }, t.toUpperCase()))) });
   pane.append(stats, scan.el, det.el, prop.el, dec.el, gate.el, pos.el);
-  V.els = { note, env, btnRun, btnPause, btnFlat, stats: stats.firstChild, scan, scanT, det, detKv, why, link, canvas, prop, dec, gate, pos };
+  // Editable controls are built ONCE. The view re-renders every second; rebuilding inputs there would
+  // wipe what is being typed and drop focus (the bug the stock watchlist had).
+  const inputs = new Map();
+  const params = h('div.mm-params', ...FIELDS.map(([grp, key, label, unit, min, max, step]) => {
+    const el = h('input', { type: 'number', min, max, step });
+    el.addEventListener('input', () => { el.dataset.dirty = '1'; });
+    el.addEventListener('change', async () => { await act('meme:config', { [grp]: { [key]: Number(el.value) } }, `${label} saved`); delete el.dataset.dirty; });
+    el.addEventListener('blur', () => { setTimeout(() => { delete el.dataset.dirty; }, 0); });
+    inputs.set(`${grp}.${key}`, el);
+    return h('label', h('span', label), el, h('span.dim', unit));
+  }));
+  const paramsWrap = h('div', params, h('div.mm-foot.dim', 'Values are clamped by the engine; the form shows what it applied. Research basis: docs/SOLANA_MEMECOIN.md.'));
+  const capIn = h('input', { type: 'number', min: 0, max: 1, step: 0.01 });
+  capIn.addEventListener('input', () => { capIn.dataset.dirty = '1'; });
+  capIn.addEventListener('change', async () => { await act('meme:config', { liveCapSol: Number(capIn.value) }, 'cap saved'); delete capIn.dataset.dirty; });
+  capIn.addEventListener('blur', () => { setTimeout(() => { delete capIn.dataset.dirty; }, 0); });
+  const authBtn = h('button.vbtn', { type: 'button', onclick: () => act('meme:config', { liveAuthorized: !(state.meme && state.meme.cfg.liveAuthorized) }) }, 'AUTHORIZE LIVE');
+  const gateTable = h('div');
+  mountKids(gate.body, gateTable, h('div.mm-gatectl', h('label', 'Live cap ', capIn, ' SOL'), authBtn));
+  V.els = { note, env, btnRun, btnPause, btnFlat, stats: stats.firstChild, scan, scanT, det, detKv, why, link, canvas, prop, dec, gate, pos, inputs, paramsWrap, capIn, authBtn, gateTable };
   bus.on('meme', () => { V.dirty = true; if (V.visible) schedule(); });
 }
 
@@ -146,7 +168,7 @@ function render() {
     td(fmtChg(c.sinceLaunch), signCls(c.sinceLaunch)), td(c.bs == null ? '—' : c.bs.toFixed(2), c.bs >= 1 ? 'up' : 'dn'), td(c.h1Buys == null ? '—' : String(c.h1Buys)), td(fmtUsdShort(c.liq)), td(c.ageMin == null ? '—' : fmtDur(c.ageMin * 60000), 'dim'), td(fmtAgo(c.t, now), 'dim')))
     : [h('tr', h('td.wrap.dim', { colspan: cols.length }, S.running ? 'Discovering tokens… Zero signals is normal: every filter and safety check must pass.' : 'Desk stopped. Press START to scan (paper mode places no real orders).'))]));
   mountKids(E.scanT, head, tb);
-  E.scan.meta.textContent = `DexScreener · best SOL/USDC pair · ${S.quarantined} malformed records dropped · not affiliated with Axiom`;
+  E.scan.meta.textContent = `discovery: GeckoTerminal trending ${S.discovery ? (S.discovery.trendingError ? 'unavailable' : S.discovery.trending) : '—'} + DexScreener · stats: DexScreener · ${S.quarantined} malformed dropped · not affiliated with Axiom`;
   // ---- detail
   const c = S.candidates.find((x) => x.mint === V.sel) || S.candidates[0];
   if (c) {
@@ -173,10 +195,11 @@ function render() {
   // ---- live gate
   const R = S.readiness;
   E.gate.el.querySelector('.vp-t').textContent = R.available ? 'Live gate · OPEN' : 'Live gate · LOCKED';
-  mountKids(E.gate.body, h('table.vt', h('tbody', ...R.checks.map((ck) => h('tr', td(ck.ok ? '✓' : '✗', ck.ok ? 'up' : 'dn'), td(ck.label, 'wrap'), td(ck.detail, 'wrap dim'))))),
-    h('div.mm-gatectl',
-      h('label', 'Live cap ', h('input', { type: 'number', min: 0, max: R.limits.hardCapSol, step: 0.01, value: S.cfg.liveCapSol, onchange: (e) => act('meme:config', { liveCapSol: Number(e.target.value) }, 'cap saved') }), ' SOL'),
-      h('button.vbtn', { type: 'button', onclick: () => act('meme:config', { liveAuthorized: !S.cfg.liveAuthorized }) }, S.cfg.liveAuthorized ? 'REVOKE AUTHORIZATION' : 'AUTHORIZE LIVE')));
+  mountKids(E.gateTable, h('table.vt', h('tbody', ...R.checks.map((ck) => h('tr', td(ck.ok ? '✓' : '✗', ck.ok ? 'up' : 'dn'), td(ck.label, 'wrap'), td(ck.detail, 'wrap dim'))))));
+  const editing = (el) => el === document.activeElement || el.dataset.dirty;
+  if (!editing(E.capIn)) E.capIn.value = S.cfg.liveCapSol;
+  E.capIn.max = R.limits.hardCapSol;
+  E.authBtn.textContent = S.cfg.liveAuthorized ? 'REVOKE AUTHORIZATION' : 'AUTHORIZE LIVE';
   // ---- positions / closed / perf / params
   E.pos.el.querySelectorAll('.mm-tabs button').forEach((b) => b.classList.toggle('on', b.dataset.t === V.tab));
   E.pos.meta.textContent = env.toUpperCase();
@@ -195,10 +218,8 @@ function render() {
         pc('Profit factor', p.pfInfinite ? '∞' : p.pf == null ? '—' : p.pf.toFixed(2)), pc('Expectancy', fmtSignedSol(p.expectancySol)), pc('Max DD', `${fmtSol(p.maxDdSol, 3)} SOL`)),
       h('div.mm-foot.dim', `Voided entries (never filled): ${book.voids}. The live gate needs ${100}+ paper trades of ${S.strategy.id} v${S.strategy.version} with PF ≥ 1.2.`));
   } else {
-    const cfg = S.cfg;
-    mountKids(E.pos.body, h('div.mm-params', ...FIELDS.map(([grp, key, label, unit, min, max, step]) => h('label', h('span', label), h('input', { type: 'number', min, max, step, value: cfg[grp][key],
-      onchange: (e) => act('meme:config', { [grp]: { [key]: Number(e.target.value) } }, `${label} saved`) }), h('span.dim', unit)))),
-      h('div.mm-foot.dim', 'Values are clamped by the engine; the form shows what it applied. Research basis: docs/SOLANA_MEMECOIN.md.'));
+    if (E.pos.body.firstChild !== E.paramsWrap || E.pos.body.childNodes.length !== 1) mountKids(E.pos.body, E.paramsWrap);
+    for (const [grp, key] of FIELDS) { const el = E.inputs.get(`${grp}.${key}`); if (el && !editing(el)) el.value = S.cfg[grp][key]; }
   }
 }
 
