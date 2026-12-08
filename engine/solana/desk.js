@@ -21,6 +21,7 @@ const { evaluateRisk, sizeFor, clampRisk } = require('./risk');
 const { SolBook } = require('./book');
 const { LiveSwap } = require('./live');
 const livegate = require('./livegate');
+const { Adaptive, LEVEL_NAMES } = require('./adaptive');
 const { loadWallet } = require('./signer');
 
 const MIN = 60e3;
@@ -43,7 +44,11 @@ class MemeDesk {
    */
   constructor({ store, dataDir, getSecret = () => null, killed = () => false, emit = () => {}, audit = () => {}, log = () => {}, request, now = Date.now, intervals = {} }) {
     Object.assign(this, { store, dataDir, getSecret, killed, emit, audit, log, now });
-    this.iv = { probe: 30e3, discover: 30e3, refresh: 10e3, positions: 5e3, ...intervals };
+    // Hot set (held, signalling, near-signal, trending in the last 5 minutes) every 4 s; everything
+    // tracked every 3rd tick (12 s). Positions every 3 s. DexScreener budget: ~40 of 55 calls/min.
+    this.iv = { probe: 30e3, discover: 20e3, refresh: 4e3, fullEvery: 3, positions: 3e3, ...intervals };
+    this.hot = new Set(); this.refreshN = 0; this.lastDexDiscover = 0;
+    this.adaptive = new Adaptive(store.load('meme-adaptive', null));
     const saved = store.load('meme', null);
     this.cfg = { ...defaultConfig(), ...(saved && typeof saved === 'object' ? saved : {}) };
     if (this.cfg.env !== 'live') this.cfg.env = 'paper';
@@ -67,7 +72,9 @@ class MemeDesk {
   // ------------------------------------------------------------------ config
   saveCfg() { this.store.save('meme', this.cfg); }
   get book() { return this.books[this.cfg.env]; }
-  strat() { return strategy.clampCfg(this.cfg.strategy); }
+  /** Base settings (yours, clamped), then the adaptive level's overrides, clamped again. */
+  baseStrat() { return strategy.clampCfg(this.cfg.strategy); }
+  strat() { return this.cfg.adaptive === false ? this.baseStrat() : strategy.clampCfg(this.adaptive.apply(this.baseStrat())); }
   exits() { return strategy.clampExits(this.cfg.exits); }
   risk() { return clampRisk(this.cfg.risk); }
   safetyCfg() { return { ...SAFETY_DEFAULTS, ...this.cfg.safety }; }
@@ -89,6 +96,7 @@ class MemeDesk {
     }
     if (patch.running != null) { set('running', patch.running === true); if (this.cfg.running) this.start(); else this.stopTimers(); }
     if (patch.paused != null) set('paused', patch.paused === true);
+    if (patch.adaptive != null) set('adaptive', patch.adaptive !== false);
     this.saveCfg();
     if (changes.length) this.audit('meme-config', { by, changes, env: this.cfg.env });
     this.push();
@@ -142,7 +150,7 @@ class MemeDesk {
     this.log('info', `[meme] desk started (${this.cfg.env})`);
   }
   stopTimers() { for (const t of this.timers) clearInterval(t); this.timers = []; }
-  stop() { this.stopTimers(); clearTimeout(this.decSaveTimer); this.decSaveTimer = null; this.store.save('meme-decisions', this.decisions); for (const b of Object.values(this.books)) b.save(); }
+  stop() { this.stopTimers(); clearTimeout(this.decSaveTimer); this.decSaveTimer = null; this.store.save('meme-decisions', this.decisions); this.store.save('meme-adaptive', this.adaptive); for (const b of Object.values(this.books)) b.save(); }
 
   push() {
     if (this.pushPending) return;
@@ -158,7 +166,10 @@ class MemeDesk {
     // GeckoTerminal trending first: actively traded tokens. DexScreener profiles/boosts mostly list
     // promoted tokens, many old or dead, which starved the strategy of candidates.
     const trending = await this.data.trending(t);
-    for (const m of [...trending, ...await this.data.discover(DISCOVERY)]) if (!this.tracked.has(m)) this.tracked.set(m, t);
+    // DexScreener's promoted lists change slowly: once a minute is enough (saves budget for refreshes).
+    let dex = [];
+    if (t - this.lastDexDiscover >= 60e3) { this.lastDexDiscover = t; dex = await this.data.discover(DISCOVERY); }
+    for (const m of [...trending, ...dex]) if (!this.tracked.has(m)) this.tracked.set(m, t);
     for (const m of trending) this.tracked.set(m, t);   // still trending: keep it from expiring
     const held = new Set([...this.books.paper.positions, ...this.books.live.positions].map((p) => p.mint));
     const drop = (m) => { this.tracked.delete(m); this.history.delete(m); this.candidates.delete(m); };
@@ -185,9 +196,11 @@ class MemeDesk {
 
   async refresh() {
     const held = [...this.books.paper.positions, ...this.books.live.positions].map((p) => p.mint);
-    const mints = [...new Set([...this.tracked.keys(), ...held])];
+    const full = this.refreshN++ % this.iv.fullEvery === 0;
+    const hot = new Set([...held, ...this.hot, ...(this.data.gt.by['5m'] || [])].filter((m) => this.tracked.has(m) || held.includes(m)));
+    const mints = full ? [...new Set([...this.tracked.keys(), ...held])] : [...hot].slice(0, 60);
     if (!mints.length) return;
-    const pairs = await this.data.bestPairs(mints, this.strat().quotes);
+    const pairs = await this.data.bestPairs(mints, this.baseStrat().quotes);
     const now = this.now();
     const sc = { ...this.strat(), __clamped: true };
     const passing = [], fresh = [];
@@ -197,13 +210,26 @@ class MemeDesk {
       const d = strategy.evaluate(h, sc, now);
       if (!d) continue;
       const holding = held.includes(mint);
+      // Hot: passing, or failing on at most two counts that are not structural (age, quote, liquidity).
+      const structural = (d.reasons || []).some((r) => /^pair |^quote |liquidity \$|older than|not a survivor|unknown/.test(r));
+      if (holding || d.pass || (!structural && d.reasons.length <= 2)) this.hot.add(mint); else this.hot.delete(mint);
+      if (d.pass && !holding) this.adaptive.signal(mint, d.symbol, snap.priceNative, now);
       const prev = this.candidates.get(mint);
       const keepStage = prev && ['UNSAFE', 'PROPOSED'].includes(prev.stage) && d.pass;
       this.candidates.set(mint, { mint, symbol: d.symbol, score: d.score, pass: d.pass, f: d.f, snap, t: now,
         stage: holding ? 'HOLDING' : keepStage ? prev.stage : d.pass ? 'SIGNAL' : 'FILTERED', reasons: holding ? ['position open: managed by exit rules'] : keepStage ? prev.reasons : d.reasons });
       if (d.pass && !holding) passing.push(d);
     }
-    this.record(fresh);
+    if (full) { this.record(fresh); this.adaptive.setBreadth([...pairs.values()]); }
+    for (const m of this.hot) if (!this.tracked.has(m) && !held.includes(m)) this.hot.delete(m);
+    this.adaptive.resolve((m) => this.history.get(m), now);
+    const lv = this.adaptive.update(now);
+    if (lv.changed) {
+      const name = LEVEL_NAMES[lv.to];
+      this.note('', 'ADAPTIVE', 'ADAPT', true, [`level ${LEVEL_NAMES[lv.from]} -> ${name}`, ...lv.why]);
+      this.emit('alert', { kind: 'info', title: `Memecoin strategy: ${name}`, body: lv.why[0] || '' });
+    }
+    if (!this.adaptSaveT || now - this.adaptSaveT > 30e3) { this.adaptSaveT = now; this.store.save('meme-adaptive', this.adaptive); }
     passing.sort((a, b) => b.score - a.score);
     for (const d of passing) { const r = await this.tryEnter(d); if (r !== 'SKIP') break; }
     // expire stale live proposals
@@ -331,7 +357,7 @@ class MemeDesk {
       if (env === 'live' && b.open().length && !this.wallet) { this.log('error', '[meme] LIVE positions are open but no valid wallet key is loaded: exits cannot be sent'); continue; }
       for (const p of b.open()) {
         let quote = null, value = null;
-        try { quote = await this.data.order(p.mint, SOL_MINT, p.tokens); value = env === 'paper' ? b.netSell(quote) : quote.outAmount; this.noRoute.set(p.id, 0); }
+        try { quote = await this.data.order(p.mint, SOL_MINT, p.tokens, { priority: 'high' }); value = env === 'paper' ? b.netSell(quote) : quote.outAmount; this.noRoute.set(p.id, 0); }
         catch (e) {
           // Only a definite answer ("no route" / 4xx about this token) counts toward NO_SELL_ROUTE. A rate
           // limit, timeout or outage says nothing about the token: hold and try again next check.
@@ -340,7 +366,8 @@ class MemeDesk {
         }
         if (value != null) b.mark(p.id, value);
         const snap = (this.history.get(p.mint) || []).slice(-1)[0];
-        const why = strategy.decideExit({ cost: p.cost, peak: p.peak, opened: p.opened, entryLiq: p.entryLiq }, { value, liq: snap ? snap.liq : null, now: this.now(), noRoute: this.noRoute.get(p.id) || 0 }, this.cfg.exits);
+        const live = strategy.liveFeatures(this.history.get(p.mint) || [], this.now());
+        const why = strategy.decideExit({ cost: p.cost, peak: p.peak, opened: p.opened, entryLiq: p.entryLiq }, { value, liq: snap ? snap.liq : null, now: this.now(), noRoute: this.noRoute.get(p.id) || 0, live }, this.cfg.exits);
         if (why) await this.exit(env, p, why, quote);
       }
     }
@@ -415,7 +442,8 @@ class MemeDesk {
     return {
       t: now, cfg: this.publicCfg(), running: this.timers.length > 0, killed: this.killed(),
       strategy: strategy.STRATEGY, health: this.data.health.view(120e3, now), quarantined: this.data.quarantined, lastTick: this.lastTick,
-      tracked: this.tracked.size, discovery: { trending: this.data.gt.cache.length, trendingOkAt: this.data.gt.lastOk, trendingError: this.data.gt.lastErr }, candidates: cands, decisions: this.decisions.slice(0, 80),
+      tracked: this.tracked.size, discovery: { trending: this.data.gt.cache.length, trending5m: this.data.gt.by['5m'].length, trendingOkAt: this.data.gt.lastOk, trendingError: this.data.gt.lastErr, hot: this.hot.size },
+      adaptive: { enabled: this.cfg.adaptive !== false, ...this.adaptive.view() }, cadence: { hotMs: this.iv.refresh, fullMs: this.iv.refresh * this.iv.fullEvery, positionsMs: this.iv.positions }, candidates: cands, decisions: this.decisions.slice(0, 80),
       proposals: [...this.proposals.values()].map((p) => ({ id: p.id, t: p.t, mint: p.mint, symbol: p.symbol, score: p.score, sizeSol: Number(p.lamports) / 1e9, reasons: p.decision.reasons, expiresIn: Math.max(0, 60e3 - (now - p.t)) })),
       paper: this.books.paper.view(), live: this.books.live.view(),
       wallet: { ...this.walletState, balanceSol: this.walletLamports == null ? null : Number(this.walletLamports) / 1e9 },

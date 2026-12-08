@@ -13,6 +13,7 @@ Lessons from bugs already found in this codebase. Each has a regression test.
 - **Only a definite answer is evidence about a token.** A 429, timeout, 5xx or network error must never count as "no sell route" or mark a token unsafe. See `isDefiniteNoRoute` and `safety.transient`.
 - **A live send in flight is untouchable**: reconciliation skips ids in `desk.inflight`; exits go through `desk.exit`, which holds a per-position lock so a position is never sold twice.
 - **Never re-send** a live swap whose outcome is unknown; mark it UNKNOWN and reconcile from chain balances.
+- **The adaptive layer (`engine/solana/adaptive.js`) may only tighten, or relax momentum thresholds**: never pair age, the survivor filter, liquidity floors or safety checks. Test: `test/meme-v3.test.js`.
 - Live stays behind `engine/solana/livegate.js`; nothing an agent or the renderer sends can approve a live entry (`by` must be `'user'`, plus the native confirmation in `main.js`).
 
 ## Stock swing desk (engine/stocks/swing)

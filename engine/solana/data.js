@@ -90,7 +90,7 @@ class SolanaData {
   constructor({ getConfig = () => ({}), request = http.request, now = Date.now } = {}) {
     this.getConfig = getConfig; this.req = request; this.now = now;
     this.health = new Health(['dexscreener', 'jupiter', 'rpc']);
-    this.gt = { lastAt: 0, lastOk: null, lastErr: null, cache: [] };
+    this.gt = { lastAt: 0, at: {}, by: { '5m': [], '1h': [], '24h': [] }, lastOk: null, lastErr: null, cache: [] };
     this.quarantined = 0;
     this.rpcId = 0;
   }
@@ -126,21 +126,28 @@ class SolanaData {
 
   /**
    * Actively traded Solana tokens from GeckoTerminal's trending pools (discovery only: every number the
-   * strategy uses still comes from DexScreener). Polled at most once a minute; failures never affect
-   * the three trading feeds' health, they only leave this list empty.
+   * strategy uses still comes from DexScreener). Three rankings: 5m (what is moving now), 1h and 24h.
+   * GeckoTerminal's public cache is 60 s, so each ranking is fetched at most once a minute (24h every
+   * 5 minutes), one request per call. Failures never affect the trading feeds' health.
    */
   async trending(now = this.now()) {
-    if (now - this.gt.lastAt < 60e3) return this.gt.cache;
-    this.gt.lastAt = now;
-    try {
-      const r = await this.req({ url: `${GT}/networks/solana/trending_pools?page=1`, retries: 1, headers: { accept: 'application/json' } });
-      const out = new Set();
-      for (const p of (r.data && Array.isArray(r.data.data) ? r.data.data : [])) {
-        const id = p && p.relationships && p.relationships.base_token && p.relationships.base_token.data && p.relationships.base_token.data.id;
-        if (typeof id === 'string' && id.startsWith('solana_')) { const m = id.slice(7); if (/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(m)) out.add(m); }
-      }
-      this.gt.cache = [...out]; this.gt.lastOk = now; this.gt.lastErr = null;
-    } catch (e) { this.gt.lastErr = String(e.message || e).slice(0, 160); }
+    const due = [['5m', 60e3], ['1h', 60e3], ['24h', 300e3]]
+      .map(([d, every]) => ({ d, late: now - (this.gt.at[d] || 0) - every }))
+      .filter((x) => x.late >= 0).sort((a, b) => b.late - a.late)[0];
+    if (due && now - this.gt.lastAt >= 10e3) {
+      const d = due.d;
+      this.gt.lastAt = now; this.gt.at[d] = now;
+      try {
+        const r = await this.req({ url: `${GT}/networks/solana/trending_pools?page=1&duration=${d}`, retries: 1, headers: { accept: 'application/json' } });
+        const out = new Set();
+        for (const p of (r.data && Array.isArray(r.data.data) ? r.data.data : [])) {
+          const id = p && p.relationships && p.relationships.base_token && p.relationships.base_token.data && p.relationships.base_token.data.id;
+          if (typeof id === 'string' && id.startsWith('solana_')) { const m = id.slice(7); if (/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(m)) out.add(m); }
+        }
+        this.gt.by[d] = [...out]; this.gt.lastOk = now; this.gt.lastErr = null;
+      } catch (e) { this.gt.lastErr = String(e.message || e).slice(0, 160); }
+      this.gt.cache = [...new Set([...this.gt.by['5m'], ...this.gt.by['1h'], ...this.gt.by['24h']])];
+    }
     return this.gt.cache;
   }
 
@@ -166,7 +173,13 @@ class SolanaData {
   jupHeaders() { const k = this.getConfig().jupKey; return k ? { 'x-api-key': k } : {}; }
 
   /** Quote-only without taker (transaction: null). With taker: an unsigned transaction to sign. */
+  /** Jupiter's free key allows 1 request/s (60/min); keyless 0.5/s. Budget follows the key, kept below. */
+  syncJupBudget() {
+    const want = this.getConfig().jupKey ? 55 : 28;
+    if (this.jupBudget !== want) { http.configureHost('api.jup.ag', { perMin: want, conc: want > 30 ? 2 : 1 }); this.jupBudget = want; }
+  }
   async order(inputMint, outputMint, amount, { taker, slippageBps, priorityFeeLamports, priority } = {}) {
+    this.syncJupBudget();
     const q = new URLSearchParams({ inputMint, outputMint, amount: amount.toString() });
     if (taker) q.set('taker', taker);
     if (slippageBps != null) q.set('slippageBps', String(slippageBps));

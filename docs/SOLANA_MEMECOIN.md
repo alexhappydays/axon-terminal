@@ -102,3 +102,45 @@ Transactions are signed with node:crypto ed25519 (`engine/solana/signer.js`, no 
 ## 6. Verification
 
 `npm test` runs these suites: `test/solana-units.test.js` (signer, parsing, strategy, safety, risk, book, live gate, live swap), `test/solana-desk.test.js` (paper pipeline, unsafe tokens, rug handling, kill switch, person-only controls, snapshot recording, full live approval path, reconciliation), `test/solana-ipc.test.js` (channel validation and key formats) and `test/views-meme.test.mjs`. All use fixture data (`test/harness/solana-mock.js`), never a live market.
+
+## v3 (2026-12-08): faster, and adapts to live data
+
+**Why.** v2 found tokens by GeckoTerminal's *24-hour* trending list. It judged momentum only by DexScreener's rolling 5-minute and 1-hour windows, which lag by minutes. It also required two snapshots 20 s apart, capped Jupiter at 28 calls/min even with a key, and never adjusted its thresholds.
+
+**Changes.**
+
+Cadence:
+- **Discovery:** GeckoTerminal trending, ranked by `duration=5m` and `1h` once a minute each, and by `24h` every 5 minutes. GeckoTerminal's public cache is 60 s, so faster polling gains nothing. DexScreener's promoted lists are read once a minute.
+- **Refresh:** "hot" tokens (held, signalling, near a signal, or moving in the last 5 minutes) refresh every 4 s; all tracked tokens refresh every 12 s. Positions are checked every 3 s, with exit quotes at high priority.
+- **Jupiter budget:** 55 calls/min with a key (the free key allows 60), 28 without one (keyless allows 30).
+
+Live features, from the desk's own history (`liveFeatures`):
+- **1-minute and 3-minute price change**, in the quote token.
+- **Distance below the token's own 5-minute high.**
+- **3-minute liquidity trend.**
+
+An entry now also needs 45 s of the desk's own history and a last minute that isn't falling. The price must be within 8% of its 5-minute high, so a fading spike is refused, and liquidity must not be draining. Confirmation now takes 8 s instead of 20 s.
+
+New exits:
+- **Breakeven lock:** once a trade reaches +12%, it is closed if it falls back to +1%.
+- **Momentum died:** after 8 minutes, a 3-minute fall of 6% or more while not in profit.
+- **Liquidity drain:** liquidity down 25% in 3 minutes.
+- **Max hold:** cut from 45 to 30 minutes.
+
+**Adaptive layer** (`engine/solana/adaptive.js`): every passing signal is scored by the price 10 minutes later, net of an estimated 3% round-trip cost. The median of the last 20 outcomes, plus market breadth (the share of tracked tokens up over 5 minutes), sets the level:
+
+| Level | When | What changes |
+|---|---|---|
+| HOT | median ≥ +4% net, ≥ 55% positive, breadth ≥ 50% | relaxes volume acceleration, the 5-minute move and confirmation |
+| NORMAL | otherwise | base strategy |
+| CAUTIOUS | median < −1.5% net, or breadth < 30% | min score 55, last minute ≥ +0.5%, 5-minute move ≤ 20%, stronger buy/sell ratio |
+| DEFENSIVE | median ≤ −6% net | min score 65, last minute ≥ +1.5%, 5-minute move ≤ 15%, 1.5× buyers, within 5% of the 5-minute high |
+
+Guards on the adaptive layer:
+- It needs 8 outcomes before it can move.
+- It moves one level at a time, at most every 3 minutes.
+- It never changes pair age, the survivor filter, liquidity or the safety checks.
+- Every change is logged in the decision stream.
+- It can be switched off with ADAPTIVE in the view.
+
+The strategy version is now 3. The live gate counts only v3 paper trades, so the 100-trade record starts again.

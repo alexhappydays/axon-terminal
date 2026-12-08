@@ -11,7 +11,7 @@ const { SolMock, token, newSecret, trackOrders, memStore } = require('./harness/
 
 function rig({ tokens = [token()], secrets = {}, killed = false, cfg = {}, dataDir = null } = {}) {
   const store = memStore();
-  store.save('meme', { strategy: { confirmGapMs: 0 }, ...cfg });
+  store.save('meme', { strategy: { confirmGapMs: 0, liveMinSpanMs: 0 }, ...cfg });
   const mock = trackOrders(new SolMock(tokens));
   const R = { killed, events: [], audits: [], mock, store };
   R.desk = new MemeDesk({
@@ -106,7 +106,8 @@ test('snapshots are recorded to disk for later backtests', async () => {
   const files = fs.readdirSync(path.join(dir, 'solana'));
   assert.equal(files.length, 1); assert.match(files[0], /^snap-\d{4}-\d{2}-\d{2}\.jsonl$/);
   const lines = fs.readFileSync(path.join(dir, 'solana', files[0]), 'utf8').trim().split('\n');
-  assert.ok(lines.length >= 2 && JSON.parse(lines[0]).mint);
+  // Only full refreshes are recorded (every 3rd tick), so the 4 s hot refreshes do not bloat the files.
+  assert.ok(lines.length >= 1 && JSON.parse(lines[0]).mint);
 });
 
 test('live: gate opens only with track record + wallet + cap + funds + authorization + self-test; entry needs approval; exit is automatic', async () => {
@@ -116,7 +117,7 @@ test('live: gate opens only with track record + wallet + cap + funds + authoriza
   assert.ok(!JSON.stringify(R.desk.status()).includes(secret), 'the secret never appears in status');
   // seed a qualifying paper track record for this strategy version
   const b = R.desk.books.paper;
-  for (let i = 0; i < 110; i++) { const p = b.intent({ mint: `M${i}`, symbol: 'X', strategy: 'survivor-momentum', version: 2, lamports: 100_000_000n, entryLiq: 1, rationale: '', invalidation: '', score: 1 }); b.filled(p.id, { cost: 100_000_000n, tokens: 1n }); b.close(p.id, { exit: i % 3 === 0 ? 90_000_000n : 115_000_000n, reason: 'TEST' }); }
+  for (let i = 0; i < 110; i++) { const p = b.intent({ mint: `M${i}`, symbol: 'X', strategy: 'survivor-momentum', version: 3, lamports: 100_000_000n, entryLiq: 1, rationale: '', invalidation: '', score: 1 }); b.filled(p.id, { cost: 100_000_000n, tokens: 1n }); b.close(p.id, { exit: i % 3 === 0 ? 90_000_000n : 115_000_000n, reason: 'TEST' }); }
   b.closed.forEach((p, i) => { p.closedAt = Date.now() - (i + 1) * 3 * 3600e3; });   // outside cooldown / loss-streak windows
   let r = R.desk.readiness();
   assert.equal(r.available, false);
@@ -150,7 +151,7 @@ test('live: an approval that is no longer valid is refused; an unknown send outc
   const { secret } = newSecret();
   const R = rig({ secrets: { solWallet: secret }, cfg: { liveCapSol: 0.1, liveAuthorized: true } });
   const b = R.desk.books.paper;
-  for (let i = 0; i < 110; i++) { const p = b.intent({ mint: `M${i}`, symbol: 'X', strategy: 'survivor-momentum', version: 2, lamports: 100_000_000n, entryLiq: 1, rationale: '', invalidation: '', score: 1 }); b.filled(p.id, { cost: 100_000_000n, tokens: 1n }); b.close(p.id, { exit: 120_000_000n, reason: 'TEST' }); }
+  for (let i = 0; i < 110; i++) { const p = b.intent({ mint: `M${i}`, symbol: 'X', strategy: 'survivor-momentum', version: 3, lamports: 100_000_000n, entryLiq: 1, rationale: '', invalidation: '', score: 1 }); b.filled(p.id, { cost: 100_000_000n, tokens: 1n }); b.close(p.id, { exit: 120_000_000n, reason: 'TEST' }); }
   await R.desk.selfTest();
   assert.equal(R.desk.configure({ env: 'live' }).ok, true);
   await cycle(R.desk);
@@ -197,7 +198,7 @@ const liveRig = async () => {
   const { secret } = newSecret();
   const R = rig({ secrets: { solWallet: secret }, cfg: { liveCapSol: 0.1, liveAuthorized: true } });
   const b = R.desk.books.paper;
-  for (let i = 0; i < 110; i++) { const p = b.intent({ mint: `M${i}`, symbol: 'X', strategy: 'survivor-momentum', version: 2, lamports: 100_000_000n, entryLiq: 1, rationale: '', invalidation: '', score: 1 }); b.filled(p.id, { cost: 100_000_000n, tokens: 1n }); b.close(p.id, { exit: 120_000_000n, reason: 'T' }); }
+  for (let i = 0; i < 110; i++) { const p = b.intent({ mint: `M${i}`, symbol: 'X', strategy: 'survivor-momentum', version: 3, lamports: 100_000_000n, entryLiq: 1, rationale: '', invalidation: '', score: 1 }); b.filled(p.id, { cost: 100_000_000n, tokens: 1n }); b.close(p.id, { exit: 120_000_000n, reason: 'T' }); }
   b.closed.forEach((p, i) => { p.closedAt = Date.now() - (i + 1) * 3 * 3600e3; });
   await R.desk.selfTest(); assert.equal(R.desk.configure({ env: 'live' }).ok, true);
   return R;

@@ -36,6 +36,9 @@ export const FIELDS = [
   ['exits', 'takePct', 'Take-profit', '%', 5, 1000, 1],
   ['exits', 'trailPct', 'Trailing stop', '%', 2, 60, 1],
   ['exits', 'maxHoldMin', 'Max hold', 'min', 5, 1440, 1],
+  ['exits', 'breakevenFromPct', 'Lock breakeven after', '%', 3, 500, 1],
+  ['strategy', 'minR60Pct', 'Last-minute move ≥', '%', -20, 50, 0.5],
+  ['strategy', 'maxDrawFromHighPct', 'Max below 5m high', '%', 1, 90, 1],
   ['strategy', 'minPairAgeMin', 'Min pair age', 'min', 20, 1440, 1],
   ['strategy', 'minLiqUsd', 'Min liquidity', '$', 5000, 1e7, 1000],
 ];
@@ -72,10 +75,11 @@ function mount(root) {
   const env = h('span.vseg');
   const btnRun = h('button.vbtn', { type: 'button', onclick: () => { const s = state.meme; act('meme:config', { running: !(s && s.running) }); } }, 'START');
   const btnPause = h('button.vbtn', { type: 'button', onclick: () => { const s = state.meme; act('meme:config', { paused: !(s && s.cfg.paused) }); } }, 'PAUSE');
+  const btnAdapt = h('button.vbtn', { type: 'button', title: 'Adaptive filter: tightens entries after recent signals lost money or the market is weak, relaxes momentum filters when signals pay. Never touches pair age, survivor or safety checks.', onclick: () => { const s = state.meme; act('meme:config', { adaptive: !(s && s.adaptive && s.adaptive.enabled) }); } }, 'ADAPTIVE');
   const btnFlat = h('button.vbtn.bad', { type: 'button', title: 'Exit every open position in the current environment now', onclick: () => { const e = state.meme?.cfg.env || 'paper'; if (confirm(`Exit every open ${e.toUpperCase()} memecoin position now?`)) act('meme:flatten', { env: e }, 'flatten sent'); } }, 'FLATTEN');
   const note = h('span.vw-note.mm-note');
   const body = h('div.vw-body');
-  mountKids(wrap, h('div.vw-bar', h('span.vw-code', 'MEME'), h('span.vw-title', 'Memecoins · Solana'), note, h('span.mm-ctl', env, btnRun, btnPause, btnFlat)), body);
+  mountKids(wrap, h('div.vw-bar', h('span.vw-code', 'MEME'), h('span.vw-title', 'Memecoins · Solana'), note, h('span.mm-ctl', env, btnRun, btnPause, btnAdapt, btnFlat)), body);
   const pane = h('div.vw-pane.on.mm-grid');
   body.appendChild(pane);
 
@@ -120,7 +124,7 @@ function mount(root) {
   const authBtn = h('button.vbtn', { type: 'button', onclick: () => act('meme:config', { liveAuthorized: !(state.meme && state.meme.cfg.liveAuthorized) }) }, 'AUTHORIZE LIVE');
   const gateTable = h('div');
   mountKids(gate.body, gateTable, h('div.mm-gatectl', h('label', 'Live cap ', capIn, ' SOL'), authBtn));
-  V.els = { note, env, btnRun, btnPause, btnFlat, stats: stats.firstChild, scan, scanT, det, detKv, why, link, canvas, prop, dec, gate, pos, inputs, paramsWrap, capIn, authBtn, gateTable };
+  V.els = { note, env, btnRun, btnPause, btnAdapt, btnFlat, stats: stats.firstChild, scan, scanT, det, detKv, why, link, canvas, prop, dec, gate, pos, inputs, paramsWrap, capIn, authBtn, gateTable };
   bus.on('meme', () => { V.dirty = true; if (V.visible) schedule(); });
 }
 
@@ -146,6 +150,9 @@ function render() {
   E.btnRun.textContent = S.running ? 'STOP' : 'START';
   E.btnRun.className = `vbtn${S.running ? '' : '.pri'}`.replace('.', ' ');
   E.btnPause.textContent = S.cfg.paused ? 'RESUME' : 'PAUSE';
+  const A = S.adaptive || null;
+  E.btnAdapt.textContent = A && A.enabled ? 'ADAPTIVE ON' : 'ADAPTIVE OFF';
+  E.btnAdapt.classList.toggle('on', !!(A && A.enabled));
   const feeds = Object.values(S.health).map((x) => h(`span.mm-feed.${x.status === 'READY' ? 'up' : x.status === 'UNKNOWN' ? 'dim' : 'dn'}`, { title: x.lastErr || '' }, `${x.source.toUpperCase()} ${x.status}`));
   mountKids(E.note, h(`b.mm-env.${env}`, env.toUpperCase()), S.killed ? h('b.mm-kill', 'KILL SWITCH') : null, S.cfg.paused ? h('b.warn', 'PAUSED') : null,
     h('span.dim', `${S.strategy.id} v${S.strategy.version}`), ...feeds);
@@ -157,7 +164,8 @@ function render() {
     cell('Today (UTC)', `${fmtSignedSol(book.todaySol, 3)}`, 'realized SOL', signCls(book.todaySol)),
     cell('Unrealized', `${fmtSignedSol(book.unrealizedSol, 3)}`, `${book.positions.length} position(s)`, signCls(book.unrealizedSol)),
     cell('Net (all)', `${fmtSignedSol(p.netSol, 3)}`, perfLine(p), signCls(p.netSol)),
-    cell('Scanner', `${S.candidates.filter((c) => c.pass).length} / ${S.tracked}`, 'signals / tracked'),
+    cell('Scanner', `${S.candidates.filter((c) => c.pass).length} / ${S.tracked}`, `signals / tracked · ${S.discovery && S.discovery.hot != null ? `${S.discovery.hot} hot` : ''}`),
+    A ? cell('Strategy mode', A.enabled ? A.name : 'OFF', A.enabled ? (A.n >= A.minOutcomes ? `last ${A.n} signals: median ${A.median >= 0 ? '+' : ''}${A.median.toFixed(1)}% net of ${A.costPct}% · breadth ${A.breadth == null ? '—' : Math.round(A.breadth * 100) + '%'}` : `learning: ${A.n}/${A.minOutcomes} signal outcomes (${A.horizonMin} min each)`) : 'fixed thresholds', A.enabled ? ({ HOT: 'up', CAUTIOUS: 'warn', DEFENSIVE: 'dn' }[A.name] || '') : 'dim') : null,
     cell('Last refresh', S.lastTick.refresh ? fmtAgo(S.lastTick.refresh, now) : (S.running ? 'starting' : '—'), S.running ? 'running' : 'stopped — press START', S.running ? '' : 'warn'));
   // ---- scanner
   const cols = [['symbol', 'Token', 'l'], ['stage', 'State', 'l'], ['score', 'Score'], ['priceUsd', 'Price'], ['m5', '5m'], ['h1', '1h'], ['sinceLaunch', 'Launch'], ['bs', 'B/S 5m'], ['h1Buys', 'Buys1h'], ['liq', 'Liq'], ['ageMin', 'Age'], ['t', 'Upd']];
@@ -168,7 +176,8 @@ function render() {
     td(fmtChg(c.sinceLaunch), signCls(c.sinceLaunch)), td(c.bs == null ? '—' : c.bs.toFixed(2), c.bs >= 1 ? 'up' : 'dn'), td(c.h1Buys == null ? '—' : String(c.h1Buys)), td(fmtUsdShort(c.liq)), td(c.ageMin == null ? '—' : fmtDur(c.ageMin * 60000), 'dim'), td(fmtAgo(c.t, now), 'dim')))
     : [h('tr', h('td.wrap.dim', { colspan: cols.length }, S.running ? 'Discovering tokens… Zero signals is normal: every filter and safety check must pass.' : 'Desk stopped. Press START to scan (paper mode places no real orders).'))]));
   mountKids(E.scanT, head, tb);
-  E.scan.meta.textContent = `discovery: GeckoTerminal trending ${S.discovery ? (S.discovery.trendingError ? 'unavailable' : S.discovery.trending) : '—'} + DexScreener · stats: DexScreener · ${S.quarantined} malformed dropped · not affiliated with Axiom`;
+  const D = S.discovery || {}, C = S.cadence || {};
+  E.scan.meta.textContent = `discovery: GeckoTerminal ${D.trendingError ? 'unavailable' : `trending ${D.trending ?? '—'} (${D.trending5m ?? 0} moving in 5m)`} + DexScreener · hot tokens every ${C.hotMs ? C.hotMs / 1000 : '—'}s, all every ${C.fullMs ? C.fullMs / 1000 : '—'}s · ${S.quarantined} malformed dropped · not affiliated with Axiom`;
   // ---- detail
   const c = S.candidates.find((x) => x.mint === V.sel) || S.candidates[0];
   if (c) {

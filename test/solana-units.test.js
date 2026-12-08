@@ -101,9 +101,9 @@ test('strategy: research-based filters reject young pairs, non-survivors, thin p
 test('strategy: confirmation across spaced snapshots; score is a bounded index', () => {
   assert.match(strat.evaluate([snap()], {}, NOW).reasons[0], /awaiting confirmation/);
   assert.match(strat.evaluate([snap({}, NOW - 5000), snap()], {}, NOW).reasons[0], /awaiting confirmation/);
-  const d = strat.evaluate([snap({}, NOW - 25000), snap()], {}, NOW);
-  assert.equal(d.pass, true); assert.ok(d.score > 0 && d.score <= 100); assert.equal(d.strategy, 'survivor-momentum'); assert.equal(d.version, 2);
-  const nc = strat.evaluate([snap({ chg: { m5: -4, h1: 12, h6: 20 } }, NOW - 25000), snap()], {}, NOW);
+  const d = strat.evaluate([snap({}, NOW - 50000), snap()], {}, NOW);
+  assert.equal(d.pass, true); assert.ok(d.score > 0 && d.score <= 100); assert.equal(d.strategy, 'survivor-momentum'); assert.equal(d.version, 3);
+  const nc = strat.evaluate([snap({ chg: { m5: -4, h1: 12, h6: 20 } }, NOW - 50000), snap()], {}, NOW);
   assert.equal(nc.pass, false); assert.match(nc.reasons[0], /not confirmed/);
   assert.equal(strat.clampCfg({ minPairAgeMin: 1 }).minPairAgeMin, 20, 'min pair age cannot go below 20 minutes');
 });
@@ -143,7 +143,7 @@ test('runSafety: passes a clean token; flags freeze authority, sell tax, concent
 // ------------------------------------------------------------------ risk
 const ready = { dexscreener: 'READY', jupiter: 'READY', rpc: 'READY' };
 const ctx = (o = {}) => ({ mode: 'paper', now: NOW, killed: false, paused: false, healthReady: ready, open: [], entriesLastHour: 0, lastExit: new Map(), realizedTodaySol: 0, unrealizedSol: 0, consecutiveLosses: 0, lastLossAt: null, equitySol: 5, liveCapSol: 0, walletSol: null, ...o });
-const dec = () => strat.evaluate([snap({}, NOW - 25000), snap()], {}, NOW);
+const dec = () => strat.evaluate([snap({}, NOW - 50000), snap()], {}, NOW);
 const safe = { passed: true, reasons: [] };
 const q = (o = {}) => ({ inAmount: 100_000_000n, outAmount: 1n, t: NOW, ...o });
 

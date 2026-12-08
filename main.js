@@ -331,12 +331,12 @@ const VALIDATORS = {
   'meme:approve': (a) => { a = obj(a, 'meme:approve'); if (typeof a.approve !== 'boolean') fail('approve must be true or false'); return { id: str(a.id, 'id', { max: 64, re: /^[0-9a-f-]{36}$/ }), approve: a.approve }; },
   'meme:config': (a) => {
     a = obj(a, 'meme:config');
-    const allowed = ['strategy', 'exits', 'risk', 'liveCapSol', 'liveAuthorized', 'env', 'running', 'paused'];
+    const allowed = ['strategy', 'exits', 'risk', 'liveCapSol', 'liveAuthorized', 'env', 'running', 'paused', 'adaptive'];
     for (const k of Object.keys(a)) if (!allowed.includes(k)) fail(`meme:config: unknown key ${k.slice(0, 30)}`);
     const nums = (o, name) => { if (o == null) return undefined; o = obj(o, name); const out = {}; for (const [k, v] of Object.entries(o)) { if (!/^[A-Za-z]{1,40}$/.test(k)) fail(`${name}: bad key`); out[k] = num(v, `${name}.${k}`, { min: -1e9, max: 1e9 }); } return out; };
     const bool = (v, n) => { if (v == null) return undefined; if (typeof v !== 'boolean') fail(`${n} must be true or false`); return v; };
     return clean({ strategy: nums(a.strategy, 'strategy'), exits: nums(a.exits, 'exits'), risk: nums(a.risk, 'risk'), liveCapSol: optNum(a.liveCapSol, 'liveCapSol', { min: 0, max: 1 }),
-      liveAuthorized: bool(a.liveAuthorized, 'liveAuthorized'), env: a.env == null ? undefined : oneOf(a.env, 'env', ['paper', 'live']), running: bool(a.running, 'running'), paused: bool(a.paused, 'paused') });
+      liveAuthorized: bool(a.liveAuthorized, 'liveAuthorized'), env: a.env == null ? undefined : oneOf(a.env, 'env', ['paper', 'live']), running: bool(a.running, 'running'), paused: bool(a.paused, 'paused'), adaptive: bool(a.adaptive, 'adaptive') });
   },
   'flow:footprint': (a) => { a = obj(a, 'flow:footprint'); return clean({ key: mkey(a.key), tf: a.tf == null ? undefined : str(a.tf, 'tf', { max: 4, re: /^(1m|5m|15m)$/ }), stepBps: optNum(a.stepBps, 'stepBps', { min: 0.1, max: 100 }), candles: optNum(a.candles, 'candles', { min: 1, max: 120, int: true }), largeUsd: optNum(a.largeUsd, 'largeUsd', { min: 1000, max: 1e8 }) }); },
   'databento:status': (a) => none(a, 'databento:status'),
