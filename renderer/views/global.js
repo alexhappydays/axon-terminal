@@ -41,7 +41,7 @@ function render() {
     h('tbody', rows.map((r) => h('tr', h('td.sym', r.a), h('td.num', r.p ? fmtPx(r.p) : 'N/A'), h(`td.num.${cls(r.chg)}`, r.chg != null ? `${arrow(r.chg)}${sign(r.chg)}%` : 'N/A'), h('td.mut', r.t ? fmtAge(r.t) : 'N/A'))))),
     g && !g.unavailable && g.mcapUsd ? h('div.rs-note', `Total crypto market cap ${fmtBig(g.mcapUsd)} (CoinGecko${g.t ? `, ${fmtDateTime(g.t)}` : ''}).`) : null);
   // Not available
-  mountKids(E.gap.body, h('div.rs-note', 'Not shown because AXON has no source for them yet: Treasury yields and the yield curve, the dollar index, VIX, official macro releases with vintages (FRED/ALFRED), and cross-asset correlations on synchronized timestamps. They are next on the build list (see the Data sources tab in STOCKS mode).'),
+  mountKids(E.gap.body, h('div.rs-note', 'Not shown because AXIOM has no source for them yet: Treasury yields and the yield curve, the dollar index, VIX, official macro releases with vintages (FRED/ALFRED), and cross-asset correlations on synchronized timestamps. They are next on the build list (see the Data sources tab in STOCKS mode).'),
     h('button.vbtn', { type: 'button', onclick: () => { showView('equities'); listViewTab('data'); } }, 'Data sources'));
 }
 function listViewTab(t) { const v = listViews().find((x) => x.id === 'equities'); try { v?.tab?.(t); } catch (e) { console.error(e); } }

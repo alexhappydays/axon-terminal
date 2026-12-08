@@ -1,4 +1,4 @@
-# AXON data catalog
+# AXIOM data catalog
 
 Every number on screen comes from one of these sources. Nothing is synthesised; test fixtures live
 only under `test/` and are named as fixtures. Credentials are referenced by **name only**; values live

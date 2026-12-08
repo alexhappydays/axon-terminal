@@ -1,4 +1,4 @@
-/* AXON Terminal design system.
+/* AXIOM Terminal design system.
    Institutional terminal look: near-black surfaces, amber panel titles, hairline borders,
    monospaced tabular numerics, square corners, dense 20 px rows, fixed-width numeric cells.
    Sections: tokens · base · state utilities · controls · loading screen · shell/top bar ·
@@ -462,3 +462,56 @@ table.kv td.k { color: var(--amber); white-space: nowrap; }
 .tb-stk-i { display: inline-flex; align-items: center; gap: 2px; padding: 0 12px; height: 100%; border-right: 1px solid #1c2027; font: 11px ui-monospace, Consolas, monospace; white-space: nowrap; color: #c9cdd3; }
 .tb-stk-i b { font-weight: 700; letter-spacing: .06em; }
 .tb-stk-i.up, .tb-stk .up { color: #16c784; } .tb-stk-i.dn, .tb-stk .dn { color: #ea3943; } .tb-stk .mut, .tb-stk-i.mut { color: #8b919a; } .tb-stk-i.warn { color: #f39c12; }
+
+/* ------------------------------------------------------------------ motion
+   Restrained, fast transitions: views and sub-tabs fade in, controls ease their colours, toasts
+   slide in. Opacity only on views (a transform there would re-anchor position:fixed popovers
+   inside them for the length of the animation). Everything is off for prefers-reduced-motion. */
+@keyframes ax-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ax-rise-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes ax-slide-in { from { opacity: 0; transform: translateX(14px); } to { opacity: 1; transform: none; } }
+.view.on { animation: ax-fade-in .22s cubic-bezier(.2, .7, .2, 1); }
+.vw-pane.on { animation: ax-fade-in .18s ease-out; }
+.fk-b, .tb-mode button, .tb-cmd, .tb-badge, .tb-rest, .vseg button, .vbtn, .winbtns button { transition: background-color .16s ease, color .16s ease, border-color .16s ease, box-shadow .16s ease; }
+.vt td { transition: background-color .12s ease; }
+.toast { animation: ax-slide-in .22s cubic-bezier(.2, .7, .2, 1); }
+.cmd:not(.hidden) .cmd-row { animation: ax-rise-in .16s ease-out; }
+#app { transition: opacity .5s ease, filter .4s ease; }
+
+/* REST entry button in the title row */
+.tb-rest { -webkit-app-region: no-drag; height: 100%; padding: 0 10px; font: 600 10.5px var(--mono); letter-spacing: .12em; color: var(--mut); border-left: 1px solid var(--line); display: flex; align-items: center; gap: 6px; }
+.tb-rest:hover { color: #fff; background: #15181d; }
+.tb-rest i { width: 6px; height: 6px; border-radius: 50%; background: radial-gradient(circle, #fff 0, #ff2e88 60%, transparent 70%); box-shadow: 0 0 6px #ff2e88; }
+
+/* ------------------------------------------------------------------ REST view (full window) */
+body.resting #topbar { opacity: 0; pointer-events: none; transition: opacity .5s ease; }
+#topbar { transition: opacity .35s ease; }
+.rs { position: fixed; inset: 0; z-index: 150; background: #000; overflow: hidden; cursor: default; user-select: none; }
+.rs-drag { position: absolute; left: 0; right: 0; top: 0; height: 34px; -webkit-app-region: drag; z-index: 2; }
+.rs-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.rs-center { position: absolute; left: 0; right: 0; top: 47%; transform: translateY(-50%); text-align: center; pointer-events: none; z-index: 1; mix-blend-mode: screen; }
+.rs-time { font: 200 clamp(64px, 11vw, 168px)/1 var(--sans); letter-spacing: .02em; color: rgba(255, 255, 255, .92); text-shadow: 0 0 40px rgba(255, 120, 190, .35), 0 0 90px rgba(42, 167, 255, .25); font-variant-numeric: tabular-nums; }
+.rs-date { margin-top: 14px; font: 500 12px var(--mono); letter-spacing: .32em; text-transform: uppercase; color: rgba(215, 220, 230, .55); }
+.rs-foot { position: absolute; left: 0; right: 0; bottom: 0; padding: 18px 26px; display: flex; align-items: flex-end; gap: 20px; z-index: 2; transition: opacity .8s ease; }
+.rs-status { font: 11px var(--mono); letter-spacing: .08em; color: rgba(215, 220, 230, .62); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rs-hint { flex: 1; font: 10.5px var(--mono); letter-spacing: .08em; color: rgba(215, 220, 230, .32); text-align: center; }
+.rs-back { -webkit-app-region: no-drag; font: 600 10.5px var(--mono); letter-spacing: .18em; color: rgba(255, 255, 255, .8); background: rgba(10, 12, 16, .55); border: 1px solid rgba(255, 255, 255, .14); padding: 7px 12px; display: flex; align-items: center; gap: 10px; backdrop-filter: blur(6px); transition: border-color .2s, color .2s, background-color .2s; }
+.rs-back:hover { color: #fff; border-color: rgba(255, 154, 60, .8); background: rgba(20, 14, 8, .7); }
+.rs-back kbd { font: 9.5px var(--mono); color: rgba(255, 255, 255, .5); border: 1px solid rgba(255, 255, 255, .18); padding: 1px 4px; }
+.rs.idle .rs-foot { opacity: .0; }
+.rs.idle .rs-foot:hover { opacity: 1; }
+.rs.idle { cursor: none; }
+.rs-cards { position: absolute; top: 26px; right: 26px; width: 320px; display: flex; flex-direction: column; gap: 8px; z-index: 3; }
+.rs-card { font: 11px var(--mono); color: rgba(225, 230, 238, .85); background: rgba(8, 10, 14, .62); border: 1px solid rgba(255, 255, 255, .1); border-left: 2px solid #2aa7ff; padding: 9px 12px; backdrop-filter: blur(10px); opacity: 0; transform: translateX(18px); transition: opacity .45s ease, transform .45s cubic-bezier(.2, .7, .2, 1); }
+.rs-card.in { opacity: 1; transform: none; }
+.rs-card.out { opacity: 0; transform: translateX(10px); }
+.rs-card b { display: block; font-weight: 600; letter-spacing: .06em; color: #fff; margin-bottom: 3px; }
+.rs-card span { display: block; color: rgba(215, 220, 230, .65); }
+.rs-card em { display: block; margin-top: 5px; font-style: normal; font-size: 9.5px; letter-spacing: .14em; text-transform: uppercase; color: #ff9a3c; }
+.rs-card.up { border-left-color: #2dffa0; } .rs-card.dn { border-left-color: #ff3d77; } .rs-card.act { border-left-color: #ff9a3c; cursor: pointer; }
+.rs-card.act:hover { border-color: rgba(255, 154, 60, .5); border-left-color: #ff9a3c; }
+
+@media (prefers-reduced-motion: reduce) {
+  .view.on, .vw-pane.on, .toast, .cmd:not(.hidden) .cmd-row { animation: none; }
+  .rs-card, .rs-foot, #topbar, body.resting #topbar { transition: none; }
+}

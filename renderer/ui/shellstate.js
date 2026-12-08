@@ -40,7 +40,7 @@ function render() {
       if (r && r.ok === false) { toast(`Engine not restarted: ${r.reason || 'refused by the shell'}`, 'error', 10000); btn.disabled = false; btn.textContent = 'RESTART ENGINE'; }
     } catch { btn.disabled = false; btn.textContent = 'RESTART ENGINE'; /* invoke() toasts the reason */ }
   });
-  const node = h(`div.eb.${m.level}`, { id: 'engine-banner', role: 'alert' }, h('b.eb-t', m.title), h('span.eb-x', m.text), btn, m.level === 'error' ? h('span.eb-h', m.canRestart ? 'or quit AXON from the tray and start it again' : 'quit AXON from the tray and start it again') : null);
+  const node = h(`div.eb.${m.level}`, { id: 'engine-banner', role: 'alert' }, h('b.eb-t', m.title), h('span.eb-x', m.text), btn, m.level === 'error' ? h('span.eb-h', m.canRestart ? 'or quit AXIOM from the tray and start it again' : 'quit AXIOM from the tray and start it again') : null);
   if (el) el.replaceWith(node); else { const views = document.getElementById('views'); app.insertBefore(node, views || null); }
   el = node;
   bus.emit('panel:resize', { reason: 'engine-banner' });

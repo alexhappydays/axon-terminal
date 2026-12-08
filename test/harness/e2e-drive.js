@@ -12,7 +12,7 @@
 //            because a packaged app ignores AXON_ENGINE_ENTRY: the paper-intent step is skipped)
 //   --smoke  packaged smoke mode: boot, terminal checks, one screenshot per view, quit after N ms
 //
-// Safety: AXON_DATA / AXON_USERDATA in a fresh temp folder (never %APPDATA%\AXON Terminal), the
+// Safety: AXON_DATA / AXON_USERDATA in a fresh temp folder (never %APPDATA%\AXIOM Terminal), the
 // window is off-screen (main.js test mode: x -4000, showInactive), the app is asked to quit through
 // its own window-close path, and only the process tree started here is ever killed.
 'use strict';

@@ -139,7 +139,7 @@ export function mountTopbar(root) {
   const envB = h('button.tb-badge.env', { type: 'button' });
   const liveB = h('button.tb-badge.lock', { type: 'button' });
   const riskB = h('button.tb-badge.risk', { type: 'button' });
-  const cmdB = h('button.tb-cmd', { type: 'button', title: 'Command line ( / or Ctrl+K )', onclick: () => openCmd() }, h('span.cmd-p', 'AXON>'), h('span', 'symbol or command'), h('kbd', '/'));
+  const cmdB = h('button.tb-cmd', { type: 'button', title: 'Command line ( / or Ctrl+K )', onclick: () => openCmd() }, h('span.cmd-p', 'AXIOM>'), h('span', 'symbol or command'), h('kbd', '/'));
   const winB = h('div.winbtns',
     h('button', { type: 'button', title: 'Minimise', 'aria-label': 'Minimise', onclick: () => invoke('win', 'min') }, '–'),
     h('button', { type: 'button', title: 'Maximise', 'aria-label': 'Maximise', onclick: () => invoke('win', 'max') }, '□'),
@@ -147,7 +147,8 @@ export function mountTopbar(root) {
   // Market mode switcher (display only: never changes environment, orders, agents or risk limits).
   const modeSw = h('div.tb-mode', { role: 'tablist', 'aria-label': 'Market mode' }, MODES.map((m) => h('button', { type: 'button', role: 'tab', dataset: { m }, title: MODE_TIP[m], onclick: () => setMode(m) }, m)));
   els.mode = modeSw;
-  const row1 = h('div.tb-row1', h('span.tb-brand', 'AXON', h('i'), h('em', 'TERMINAL')), modeSw, nav, h('span.tb-drag'), cmdB, ws, envB, liveB, riskB, winB);
+  const restB = h('button.tb-rest', { type: 'button', title: 'Rest screen (F9): a calm scene while everything keeps running', onclick: () => showView('rest') }, h('i'), 'REST');
+  const row1 = h('div.tb-row1', h('span.tb-brand', 'AXIOM', h('i'), h('em', 'TERMINAL')), modeSw, nav, h('span.tb-drag'), cmdB, restB, ws, envB, liveB, riskB, winB);
   els.nav = nav; els.ws = ws; els.env = envB; els.live = liveB; els.risk = riskB;
 
   // Clocks + board
@@ -303,7 +304,7 @@ export function saveProblem(risk) {
   const err = list.find((u) => u.error)?.error || '';
   const killUnsaved = names.includes('control');
   return { names, key: names.join(','), killUnsaved,
-    text: `NOT SAVED: AXON could not write ${names.map((n) => `${n}.json`).join(', ')} to disk${err ? ` (${String(err).replace(/,\s+\w+\s+'[\s\S]*$/, '').slice(0, 80)})` : ''}. ${killUnsaved ? 'The kill switch and pause state are' : 'These changes are'} lost if the app closes before this is fixed.` };
+    text: `NOT SAVED: AXIOM could not write ${names.map((n) => `${n}.json`).join(', ')} to disk${err ? ` (${String(err).replace(/,\s+\w+\s+'[\s\S]*$/, '').slice(0, 80)})` : ''}. ${killUnsaved ? 'The kill switch and pause state are' : 'These changes are'} lost if the app closes before this is fixed.` };
 }
 let lastSaveKey = '';
 function riskView() {

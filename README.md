@@ -1,9 +1,14 @@
-# AXON Terminal
+# AXIOM Terminal
 
-AXON is a desktop market-intelligence and research terminal for crypto and US stocks, with AI agents that research the market and trade **on paper only**.
+> **Not affiliated with Axiom.** This is an independent, non-commercial fork of [shinxylmao/axon-terminal](https://github.com/shinxylmao/axon-terminal) (originally named AXON Terminal), renamed AXIOM Terminal. It has no connection to, and is not endorsed by, Axiom Exchange / axiom.trade. Its memecoin desk trades the same public Solana markets directly through Jupiter; it does not use or access Axiom's platform.
 
-> **Paper trading only. Not financial advice.**
-> AXON has no live-trading code. Every order is simulated inside the app, and no order is ever sent to an exchange or broker.
+AXIOM is a desktop market-intelligence and research terminal for crypto and US stocks, with AI agents that research the market and trade **on paper**.
+
+> **Paper trading by default. Not financial advice.**
+> Every perps, stock and agent order is simulated inside the app and never sent to an exchange or broker.
+> The one exception is the **Solana memecoin desk** (MEMECOINS view), which can send real swaps through Jupiter only after its live gate opens: a 100+ trade paper track record, a dedicated hot wallet, a hard cap of at most 1 SOL, your explicit authorization, a passing self-test, and a native confirmation from you on **every** entry. It starts in paper mode and stays there unless you do all of that. See [`docs/SOLANA_MEMECOIN.md`](docs/SOLANA_MEMECOIN.md).
+>
+> The **stock bot** (command `SWING`) runs two paper swing books on US stocks (large caps and ETFs; smaller names) with separate limits. It is paper only, and Trading 212 is connected read-only. Its backtest found no edge after Trading 212's FX fee, so the paper record decides what happens next. See [`docs/STOCK_SWING.md`](docs/STOCK_SWING.md).
 > Simulated results are not real results, and past or simulated performance says nothing about the future. You alone are responsible for any decision you make.
 
 ## What it does
@@ -14,6 +19,12 @@ AXON is a desktop market-intelligence and research terminal for crypto and US st
 - Order-book liquidity heatmap, footprint charts and order flow.
 - Funding rates, whale positions, correlations and an on-chain view.
 - A news and macro calendar.
+
+### Solana memecoins (MEMECOINS view, command `MEME`)
+
+- The markets Axiom's Pulse shows, traded directly on-chain through Jupiter (Axiom has no public trading API).
+- Scanner from DexScreener, a research-calibrated strategy (`survivor-momentum` v2), rug and honeypot checks, an independent risk gate, a SOL paper book priced from real executable quotes, and snapshot recording for later backtests.
+- Optional live mode behind its own live gate, with your approval on every entry. Research basis and limits: [`docs/SOLANA_MEMECOIN.md`](docs/SOLANA_MEMECOIN.md).
 
 ### US stocks (STOCKS mode)
 
@@ -39,7 +50,7 @@ Position and loss limits, a kill switch, feed-outage handling and an audit log.
 
 ### Status and data sources
 
-Each panel shows where its data comes from and how old it is. Data AXON has no source for is shown as unavailable, never invented.
+Each panel shows where its data comes from and how old it is. Data AXIOM has no source for is shown as unavailable, never invented.
 
 What is built and what is not is tracked in [`docs/axon-equities-progress.md`](docs/axon-equities-progress.md).
 
@@ -60,13 +71,13 @@ npm start
 Other commands:
 
 - **Run the tests:** `npm test`
-- **Build a standalone Windows app:** `npm run package`. The output goes to `build\AXON Terminal-win32-x64\AXON Terminal.exe`.
+- **Build a standalone Windows app:** `npm run package`. The output goes to `build\AXIOM Terminal-win32-x64\AXIOM Terminal.exe`.
 
 If a prebuilt download is attached to a release, it is not code-signed. Windows SmartScreen will warn you before it runs; choose "More info", then "Run anyway", only if you trust the source.
 
 ## Keys: everyone uses their own
 
-AXON ships with no keys. Add yours in the app under **Settings › API keys**. Keys are encrypted with your Windows account (Electron `safeStorage`) and stored in your own data folder. They are never sent anywhere except the service they belong to.
+AXIOM ships with no keys. Add yours in the app under **Settings › API keys**. Keys are encrypted with your Windows account (Electron `safeStorage`) and stored in your own data folder. They are never sent anywhere except the service they belong to.
 
 | Key | Needed for | Cost |
 |---|---|---|
@@ -76,6 +87,10 @@ AXON ships with no keys. Add yours in the app under **Settings › API keys**. K
 | Databento API key | CME futures history | You are charged only for downloads you confirm in the app |
 | Discord webhook, Telegram bot | Alerts | Free |
 | X bearer token, CryptoPanic token | Extra news sources | Optional |
+| Trading 212 API key + secret | Stock bot: your account and positions (read-only), and which stocks it may scan | Free, from the Trading 212 app (Invest or Stocks ISA) |
+| Solana RPC URL | Memecoin desk (mint checks, holders, balances) | Free Helius or QuickNode plan |
+| Jupiter API key | Memecoin desk quotes (keyless works at ~0.5 req/s) | Optional, free tier |
+| Solana hot wallet private key | **Live** memecoin trading only | Use a dedicated wallet holding only what you can afford to lose |
 
 Crypto market data from the exchanges and CoinGecko needs no key.
 
@@ -83,7 +98,7 @@ Follow the terms of every data provider you connect, and the rules where you liv
 
 ## Where your data lives
 
-By default, AXON keeps settings, paper books, logs and caches in `%APPDATA%\AXON Terminal\data`. Nothing in that folder belongs in git.
+By default, AXIOM keeps settings, paper books, logs and caches in `%APPDATA%\AXIOM Terminal\data`. Nothing in that folder belongs in git.
 
 ## Project layout
 
@@ -106,7 +121,7 @@ Issues and pull requests are welcome. Please run `npm test` before opening a pul
 
 ## License
 
-AXON Terminal is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE.md).
+AXIOM Terminal is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE.md).
 
 - **Allowed:** using, studying, changing and sharing it for any non-commercial purpose. That covers personal use, learning, research, hobby projects, and community, charity or educational groups.
 - **Not allowed:** commercial use without separate written permission from the authors. That includes selling it, offering it as a paid service, and building it into a paid product.

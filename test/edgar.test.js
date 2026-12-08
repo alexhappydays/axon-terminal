@@ -124,7 +124,7 @@ test('no declared User-Agent: every network method fails closed with the fair-ac
     const { e, request } = make({ ua });
     assert.equal(e.configured(), false);
     for (const call of [() => e.tickers(), () => e.cikFor('AAPL'), () => e.profile('AAPL'), () => e.filings('AAPL'), () => e.financials('AAPL')]) {
-      await assert.rejects(call, (err) => err.message === 'SEC EDGAR needs a declared User-Agent with your contact email (SEC fair-access rule). Set it in Settings › Data sources.');
+      await assert.rejects(call, (err) => err.message === 'SEC EDGAR needs a declared User-Agent with your contact email (SEC fair-access rule). Set it in Settings (F7) › API keys › SEC EDGAR contact, for example: Jane Doe jane@example.com');
     }
     assert.equal(request.calls.length, 0);
     assert.equal(e.status().requests, 0);
@@ -257,7 +257,7 @@ test('financials: concepts, instants, margins only on matching periods, FCF, not
   assert.deepEqual(fin.derived.fcf.annual.map((p) => p.value), [450]);
   assert.deepEqual(fin.derived.fcf.quarterly.map((p) => p.value), [90, 110, 100, 150]);
   assert.equal(fin.derived.fcf.ttm.value, 450);
-  assert.match(fin.derived.fcf.method, /computed by AXON/);
+  assert.match(fin.derived.fcf.method, /computed by AXIOM/);
   const cash = fin.concepts.cash;
   assert.deepEqual(cash.annual.map((p) => [p.end, p.value]), [['2023-12-31', 50], ['2024-12-31', 70]]);
   assert.deepEqual(cash.quarterly.map((p) => p.end), ['2023-12-31', '2024-03-31', '2024-12-31']);

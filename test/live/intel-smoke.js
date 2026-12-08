@@ -31,7 +31,7 @@ async function step(name, fn) {
 }
 
 (async () => {
-  console.log(`AXON Track B live smoke  ${new Date().toISOString()}  data dir ${dir}`);
+  console.log(`AXIOM Track B live smoke  ${new Date().toISOString()}  data dir ${dir}`);
   try { const c = await clock.sync({ rounds: 1 }); console.log(`clock offset ${c.offsetMs} ms via ${c.source}`); } catch (e) { console.log(`clock sync failed: ${e.message}`); }
   let globalStats;
 

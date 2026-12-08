@@ -9,7 +9,7 @@ const { StockPaper, SYM_RE } = require('./paper');
 const uscal = require('../market/uscal');
 const { SecurityMaster } = require('./secmaster');
 
-// Context strip: labelled ETF proxies (index levels themselves are licensed data AXON does not have).
+// Context strip: labelled ETF proxies (index levels themselves are licensed data AXIOM does not have).
 const PROXIES = [
   ['SPY', 'S&P 500 (ETF proxy)'], ['QQQ', 'Nasdaq-100 (ETF proxy)'], ['DIA', 'Dow 30 (ETF proxy)'], ['IWM', 'Russell 2000 (ETF proxy)'],
   ['TLT', '20y+ Treasuries (ETF proxy)'], ['GLD', 'Gold (ETF proxy)'], ['USO', 'Crude oil (ETF proxy)'], ['UUP', 'US dollar (ETF proxy)'],
@@ -175,7 +175,7 @@ class StockDesk {
     return {
       configured: this.configured(), venue: this.venue.status(), listing: this.listing, error: this.err,
       session: uscal.status(t), nextSession: uscal.nextSession(t), watchlist: rows, book: this.book.view(),
-      auto: { enabled: false, reason: 'Automatic trading is off for stocks: no strategy has passed a stock retest yet. Stock orders come only from this ticket.' },
+      auto: { enabled: false, reason: 'This ticket is manual. Automatic stock trading runs in STOCK BOT (command SWING): two paper swing books with their own capital.' },
       limits: { maxSymbols: MAX_SYMBOLS }, context: this.context, screener: this.screener, secmaster: this.secmaster.status(),
     };
   }

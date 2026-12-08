@@ -120,6 +120,12 @@ export const COMMANDS = [
   { code: 'CORR', desc: 'Correlation matrix', run: () => nav('markets', 'corr') },
   { code: 'CAL', desc: 'Economic and earnings calendar', run: () => nav('markets', 'cal') },
   { code: 'ONC', desc: 'On-chain intelligence', run: () => nav('onchain') },
+  { code: 'MEME', desc: 'Solana memecoin desk (paper by default; live behind the live gate)', run: () => nav('meme') },
+  { code: 'SOL', desc: 'Solana memecoin desk', run: () => nav('meme') },
+  { code: 'SWING', desc: 'Stock bot: US swing trading, two paper books (large caps, small caps)', run: () => nav('swing') },
+  { code: 'BOT', desc: 'Stock bot (US swing, paper)', run: () => nav('swing') },
+  { code: 'REST', desc: 'Rest screen: calm full-window scene; everything keeps running (F9, Esc to return)', run: () => nav('rest') },
+  { code: 'ZEN', desc: 'Rest screen', run: () => nav('rest') },
   { code: 'AI', desc: 'AI Command Center (agents)', run: () => nav('agents') },
   { code: 'PORT', desc: 'Portfolio and performance', run: () => nav('portfolio') },
   { code: 'RES', desc: 'Research', run: () => nav('research') },
@@ -233,7 +239,7 @@ let cmdEl = null, inputEl = null, listEl = null, sugg = [], cur = 0, history = [
 function buildCmd() {
   inputEl = h('input.cmd-in', { type: 'text', spellcheck: 'false', autocomplete: 'off', 'aria-label': 'Command line', placeholder: 'Symbol (BTC, ETH CB) or command (HM, FUND, TF 1h, WS name, KILL, HELP)' });
   listEl = h('div.cmd-list', { role: 'listbox' });
-  cmdEl = h('div.cmd.hidden', { role: 'dialog', 'aria-label': 'Command line' }, h('div.cmd-row', h('span.cmd-p', 'AXON>'), inputEl, h('span.cmd-k', 'ENTER run · ↑↓ pick · ESC close')), listEl);
+  cmdEl = h('div.cmd.hidden', { role: 'dialog', 'aria-label': 'Command line' }, h('div.cmd-row', h('span.cmd-p', 'AXIOM>'), inputEl, h('span.cmd-k', 'ENTER run · ↑↓ pick · ESC close')), listEl);
   (document.getElementById('overlay-root') || document.body).appendChild(cmdEl);
   inputEl.addEventListener('input', () => { hIdx = -1; suggest(); });
   inputEl.addEventListener('keydown', onCmdKey);
@@ -322,7 +328,7 @@ export function showHelp() {
   const views = listViews();
   const keys = ['F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7'].map((k) => { const id = viewForKey(k, views); return [k, id ? (views.find((v) => v.id === id)?.title || id.toUpperCase()) : 'not available']; });
   const rows = [
-    ...keys, ['F8', 'This reference'], ['/  or  Ctrl+K', 'Command line'], ['Ctrl+Shift+K', 'Kill switch (confirmation)'],
+    ...keys, ['F8', 'This reference'], ['F9', 'Rest screen (Esc to return)'], ['/  or  Ctrl+K', 'Command line'], ['Ctrl+Shift+K', 'Kill switch (confirmation)'],
     ['Esc', 'Close overlay / restore maximized panel'], ['↑ ↓ PgUp PgDn Home End', 'Move in the focused table'], ['Enter', 'Open the row under the cursor'],
     ['Double-click panel header', 'Maximize / restore'], ['Drag splitter', 'Resize panes (saved in the workspace)'],
   ];

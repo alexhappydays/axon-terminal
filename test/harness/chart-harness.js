@@ -138,7 +138,7 @@ function runHarness() {
   const settleMs = Number(argVal('--settle', 1200));
   fs.mkdirSync(outDir, { recursive: true });
   fs.mkdirSync(path.join(tmp, 'data'), { recursive: true });
-  app.setPath('userData', path.join(tmp, 'userData'));      // never the real %APPDATA%\AXON Terminal
+  app.setPath('userData', path.join(tmp, 'userData'));      // never the real %APPDATA%\AXIOM Terminal
   process.env.AXON_DATA = path.join(tmp, 'data');
 
   let win = null;

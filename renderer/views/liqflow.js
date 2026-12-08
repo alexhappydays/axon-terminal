@@ -233,7 +233,8 @@ export function renderFp() {
   const E = F.els;
   if (!E) return;
   const r = F.res;
-  setText(E.status, W.err || F.err || (r ? `${W.key} · step ${fmtPx(r.step)} · trades held from ${fmtTime(r.coveredFrom)} UTC · ${r.stats.trades} trades, ${r.stats.unknownSide} unknown side, ${r.stats.duplicates} duplicates dropped` : ''));
+  // The engine answers {ok, candles: [], note} with no stats before the first trade arrives: say so instead of throwing.
+  setText(E.status, W.err || F.err || (r && r.stats ? `${W.key} · step ${fmtPx(r.step)} · trades held from ${fmtTime(r.coveredFrom)} UTC · ${r.stats.trades} trades, ${r.stats.unknownSide} unknown side, ${r.stats.duplicates} duplicates dropped` : r ? `${W.key} · ${r.note || 'no trades yet'}` : ''));
   E.status.classList.toggle('warn', !!(W.err || F.err));
   const { ctx, w, h: H } = fit(E.cv);
   ctx.clearRect(0, 0, w, H);

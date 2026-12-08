@@ -1,4 +1,4 @@
-# AXON risk policy
+# AXIOM risk policy
 
 1. **Paper by default.** All execution is simulated against live prices. Live execution is disabled
    and needs a separate, explicit authorization, validated venue connectivity and configured limits.
@@ -14,4 +14,4 @@
    of intent (spoofing, icebergs).
 6. **Untrusted inputs.** News and any external text are data, never instructions to agents.
 7. **Secrets.** Never sent to the renderer, logs, docs or prompts.
-8. **Not advice.** AXON is a research and paper-trading tool, not financial advice.
+8. **Not advice.** AXIOM is a research and paper-trading tool, not financial advice.

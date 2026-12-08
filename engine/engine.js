@@ -1,11 +1,12 @@
 'use strict';
-// AXON engine core. Composes every engine module, runs the risk loop and the housekeeping
+// AXIOM engine core. Composes every engine module, runs the risk loop and the housekeeping
 // timers, builds the agent context, loads the nine agent modules, and answers the invoke channels
 // (engine/ipc.js). It runs inside an Electron utilityProcess (engine/host.js) and in plain Node
 // (tests): nothing here touches Electron.
 //
 // Rules carried through every part of this file:
-// - Paper only. Live trading is locked by LiveVenue with its exact blockers; env changes are refused.
+// - Paper only for perps, stocks and agents. Live trading there is locked by LiveVenue with its exact blockers;
+//   env changes are refused. The Solana memecoin desk (engine/solana/) has its own live gate (engine/solana/livegate.js).
 // - Every order goes through ExecutionEngine.submit -> RiskEngine.evaluate (and checkFill at fill
 //   time). Nothing here, and nothing an agent or model writes, bypasses that path.
 // - No fabricated data: values carry their source and time; unknown stays null; failures are
@@ -48,14 +49,14 @@ const { createHandlers } = require('./ipc');
 
 const HOUR = 3600e3;
 const MIN = 60e3;
-const SECRET_NAMES = ['anthropic', 'x', 'cryptopanic', 'telegram', 'discord', 'databento', 'alpacaKey', 'alpacaSecret', 'secContact'];
+const SECRET_NAMES = ['anthropic', 'x', 'cryptopanic', 'telegram', 'discord', 'databento', 'alpacaKey', 'alpacaSecret', 'secContact', 'solRpc', 'jupiter', 'solWallet'];
 const MODEL_CHOICES = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2'];
 const ROLE_KEYS = ['orchestrator', 'news', 'research', 'review', 'lesson', 'briefing', 'ask', 'analysis'];
 const ALERT_KINDS = ['desktop', 'trade', 'stop', 'news', 'risk', 'whale', 'briefing', 'price'];
 // Events main also needs (tray, power settings, notifications, crash reporting).
 const MAIN_TYPES = new Set(['settings', 'alert', 'risk', 'brain', 'boot']);
 // Coalescing windows (ms) for pushes that can arrive in bursts; the latest payload wins.
-const COALESCE = { risk: 250, orders: 250, execStats: 1000, research: 500, onchain: 1000, universe: 5000, settings: 100, agents: 0, portfolio: 0 };
+const COALESCE = { meme: 500, swing: 500, risk: 250, orders: 250, execStats: 1000, research: 500, onchain: 1000, universe: 5000, settings: 100, agents: 0, portfolio: 0 };
 
 // The nine agents (contract). Used for modules that fail to load: the slot is shown disabled with
 // the load error, so the AI Command Center never claims an agent that is not running.
@@ -397,7 +398,7 @@ class Engine extends EventEmitter {
       // REL-3: a file that could not be READ (corrupt on load) is not a failed save.
       const load = !!(e && e.kind === 'load');
       this.log('error', `could not ${load ? 'read' : 'save'} ${name}: ${String(e && e.message || e).slice(0, 160)}`);
-      if (Date.now() - this.lastStoreAlert > 10 * MIN) { this.lastStoreAlert = Date.now(); this.alerts && this.alerts.send('risk', load ? 'Unreadable file' : 'Save failed', load ? `AXON could not read ${name}; the damaged file was kept aside (see the system log).` : `AXON could not save ${name} to disk.`); }
+      if (Date.now() - this.lastStoreAlert > 10 * MIN) { this.lastStoreAlert = Date.now(); this.alerts && this.alerts.send('risk', load ? 'Unreadable file' : 'Save failed', load ? `AXIOM could not read ${name}; the damaged file was kept aside (see the system log).` : `AXIOM could not save ${name} to disk.`); }
       // REL-2: the window shows unsaved files (risk view -> store.unsaved), not only the SYSTEM LOG.
       if (this.risk) this.push('risk', () => this.riskView());
     };
@@ -430,10 +431,24 @@ class Engine extends EventEmitter {
     // the User-Agent carries the contact the user entered (SEC fair-access rule); without it EDGAR stays off.
     this.edgar = new (require('./stocks/edgar').Edgar)({
       dir: require('path').join(this.dataDir || this.store.dir || '.', 'edgar'),
-      getUserAgent: () => { const c = this.secretsMap.secContact; return c ? `AXON-Terminal ${String(c).trim()}` : null; },
+      getUserAgent: () => { const c = this.secretsMap.secContact; return c ? `AXIOM-Terminal ${String(c).trim()}` : null; },
       log: (lvl, msg) => this.log(lvl, msg),
     });
     this.stocks = new (require('./stocks/desk').StockDesk)({ store: this.store, hub: this.hub, edgar: this.edgar, getKeys: () => ({ key: this.secretsMap.alpacaKey, secret: this.secretsMap.alpacaSecret }), killed: () => !!this.control.killed, log: (lvl, msg) => this.log(lvl, msg), audit: (what, d) => { if (this.audit) this.audit.write('decision', { what, ...d }); } });
+    // STOCK SWING desk: two long-only paper books on daily bars; Trading 212 read-only (engine/stocks/swing/).
+    this.swing = new (require('./stocks/swing/desk').SwingDesk)({
+      store: this.store, dataDir: this.dataDir, killed: () => !!this.control.killed,
+      getAlpacaKeys: () => ({ key: this.secretsMap.alpacaKey, secret: this.secretsMap.alpacaSecret }),
+      getT212Keys: () => ({ key: this.secretsMap.t212Key, secret: this.secretsMap.t212Secret }),
+      emit: (type, d) => { if (type === 'alert') { if (this.alerts) this.alerts.send(d.kind, d.title, d.body); } else this.push(type, d); },
+      audit: (what, d) => { if (this.audit) this.audit.write('decision', { what, ...d }); }, log: (lvl, msg) => this.log(lvl, msg),
+    });
+    // MEMECOIN desk (Solana, via Jupiter): paper by default; live only through engine/solana/livegate.js.
+    this.meme = new (require('./solana/desk').MemeDesk)({
+      store: this.store, dataDir: this.dataDir, getSecret: (n) => this.secretsMap[n] || null, killed: () => !!this.control.killed,
+      emit: (type, d) => { if (type === 'alert') { if (this.alerts) this.alerts.send(d.kind, d.title, d.body); } else this.push(type, d); },
+      audit: (what, d) => { if (this.audit) this.audit.write('decision', { what, ...d }); }, log: (lvl, msg) => this.log(lvl, msg),
+    });
     const cs = this.control.snapshot();
     this.boot('risk', cs.kill.state === 'armed' && !cs.paused ? 'ok' : 'warn', `control plane ${cs.loadState === 'missing' ? 'created' : cs.loadState} · kill switch ${cs.kill.state}${cs.paused ? ` · desk paused (${cs.pause.reason})` : ''} · heartbeat starts with the risk loop (every ${this.opt.tickMs / 1000} s)`, 'Risk infrastructure');
 
@@ -494,6 +509,8 @@ class Engine extends EventEmitter {
 
     // --- market data (hub emits market-data, ws-*, global, history)
     try { this.stocks.start(); } catch (e) { this.log('warn', `stocks: ${e.message}`); }
+    try { this.meme.start(); } catch (e) { this.log('warn', `meme: ${e.message}`); }
+    try { this.swing.start(); } catch (e) { this.log('warn', `swing: ${e.message}`); }
     try { await this.hub.start(); } catch (e) { this.boot('market-data', 'fail', `market hub failed to start: ${e.message}`); }
     if (this.stopped) return;   // quit arrived during boot: start nothing more
     this.push('universe', this.hub.universe());
@@ -583,7 +600,7 @@ class Engine extends EventEmitter {
     this.control.on('kill', (e) => {
       this.alerts.send('risk', 'Kill switch tripped', `${e.reason} (by ${e.by})`);
       // A06 publishes kill trips as 'risk' Intel items; without it the core does.
-      if (!this.agentMods.risk) this.intel.add({ id: `risk:kill:${e.t}`, t: e.t, kind: 'risk', title: `Kill switch tripped: ${e.reason}`, assets: [], severity: 'high', source: 'AXON risk engine', observed: true, agent: 'A06' });
+      if (!this.agentMods.risk) this.intel.add({ id: `risk:kill:${e.t}`, t: e.t, kind: 'risk', title: `Kill switch tripped: ${e.reason}`, assets: [], severity: 'high', source: 'AXIOM risk engine', observed: true, agent: 'A06' });
     });
     // TRD-V6: a sandbox book frozen by the drawdown limit is announced, not silent.
     this.control.on('ddhalt', (e) => {
@@ -944,7 +961,7 @@ class Engine extends EventEmitter {
   }
 
   // ---------------------------------------------------------------- new listings
-  // Perps that appear in Hyperliquid meta after the first run. The time is when AXON first saw the
+  // Perps that appear in Hyperliquid meta after the first run. The time is when AXIOM first saw the
   // listing (Hyperliquid meta has no listing date), and the item says so (audit MD-5).
   trackListings() {
     const perps = this.hub.registry.perps().map((p) => p.coin);
@@ -1159,6 +1176,8 @@ class Engine extends EventEmitter {
     if (name === 'anthropic' && this.llm) this.llm.setKey(v);
     if ((name === 'alpacaKey' || name === 'alpacaSecret') && this.stocks) this.stocks.connect();
     if (name === 'secContact' && this.stocks && v) this.stocks.loadListing().catch(() => {});
+    if ((name === 't212Key' || name === 't212Secret') && this.swing) this.swing.onSecretChanged();
+    if ((name === 'solWallet' || name === 'solRpc' || name === 'jupiter') && this.meme) this.meme.onSecretChanged(name);
     if ((name === 'x' || name === 'cryptopanic') && this.news) this.news.reconfigure().catch((e) => this.log('warn', `news reconfigure: ${e.message}`));
     this.push('settings', () => this.publicSettings());
     return { ok: true, name, set: !!v };
@@ -1483,6 +1502,8 @@ class Engine extends EventEmitter {
     step('recorder', () => this.recorder.stop());
     step('intel', () => this.intel.stop());
     step('stocks', () => this.stocks.stop());
+    step('meme', () => this.meme.stop());
+    step('swing', () => this.swing.stop());
     step('hub', () => this.hub.stop());
     step('clock', () => clock.stop());
     step('books', () => { for (const b of Object.values(this.books)) b.flush(); });

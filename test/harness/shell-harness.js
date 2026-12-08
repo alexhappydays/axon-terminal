@@ -105,7 +105,7 @@ const PROBE = `(() => {
 async function run() {
   data.start().catch((e) => say('data start error', e.message));
   win = new BrowserWindow({
-    x: -4000, y: 0, width: 1920, height: 1080, useContentSize: true, show: false, frame: false, backgroundColor: '#000000', title: 'AXON shell harness',
+    x: -4000, y: 0, width: 1920, height: 1080, useContentSize: true, show: false, frame: false, backgroundColor: '#000000', title: 'AXIOM shell harness',
     // offscreen rendering: exact 1920x1080 / 1366x768 frames regardless of the physical display's work area
     webPreferences: { preload: path.join(__dirname, 'shell-preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false, offscreen: !process.env.AXON_HARNESS_ONSCREEN },
   });

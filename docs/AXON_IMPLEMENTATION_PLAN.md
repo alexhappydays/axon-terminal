@@ -1,6 +1,6 @@
-# AXON implementation plan
+# AXIOM implementation plan
 
-Source: *AXON / Institutional Crypto Intelligence Terminal – Master implementation directive* and the
+Source: *AXIOM / Institutional Crypto Intelligence Terminal – Master implementation directive* and the
 13-page visual reference book. This file is the task ledger. Status values: **DONE** (built, tested,
 in the app), **PARTIAL** (some of the module exists and works; listed gaps remain), **BLOCKED** (needs a
 decision or a data source we may not use), **NOT STARTED**.
@@ -42,5 +42,5 @@ is an exploration target, never a quota); provider restrictions are never bypass
 ## Rollback
 
 Each install keeps the previous build in `app-prev` and a data backup in `data-backup/<name>`
-(secrets excluded). To roll back: close AXON, rename `app` → `app-broken`, rename `app-prev` → `app`,
+(secrets excluded). To roll back: close AXIOM, rename `app` → `app-broken`, rename `app-prev` → `app`,
 relaunch. The new tabs add no stored data and no settings, so data needs no rollback for this slice.
