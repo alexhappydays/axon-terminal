@@ -24,6 +24,7 @@ const CHANNELS = Object.freeze([
   'stocks:status', 'stocks:order', 'stocks:cancel', 'stocks:close', 'stocks:watchlist',
   'stocks:search', 'stocks:providers', 'company:profile', 'company:filings', 'company:financials',
   'meme:status', 'meme:config', 'meme:approve', 'meme:flatten', 'meme:selftest',
+  'newstrade:status', 'newstrade:config',
   'swing:status', 'swing:config', 'swing:scan', 'swing:approve', 'swing:flatten', 'swing:reset', 'swing:t212',
   'open:external', 'win',
 ]);

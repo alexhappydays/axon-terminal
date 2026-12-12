@@ -56,6 +56,7 @@ const CHANNELS = Object.freeze([
   'stocks:status', 'stocks:order', 'stocks:cancel', 'stocks:close', 'stocks:watchlist',
   'stocks:search', 'stocks:providers', 'company:profile', 'company:filings', 'company:financials',
   'meme:status', 'meme:config', 'meme:approve', 'meme:flatten', 'meme:selftest',
+  'newstrade:status', 'newstrade:config',
   'swing:status', 'swing:config', 'swing:scan', 'swing:approve', 'swing:flatten', 'swing:reset', 'swing:t212',
   'open:external', 'win',
 ]);
@@ -298,6 +299,23 @@ const VALIDATORS = {
   },
   'liq:watch': (a) => { if (a == null) return null; a = obj(a, 'liq:watch'); return a.key == null ? { key: null } : clean({ key: mkey(a.key), res: a.res == null ? undefined : str(a.res, 'res', { max: 6, re: /^(fine|coarse)$/ }) }); },
   'liq:heatmap': (a) => { a = obj(a, 'liq:heatmap'); return clean({ key: mkey(a.key), since: optNum(a.since, 'since', { min: 0, int: true }) }); },
+  'newstrade:status': (a) => none(a, 'newstrade:status'),
+  'newstrade:config': (a) => {
+    a = obj(a, 'newstrade:config');
+    for (const k of Object.keys(a)) if (!['enabled', 'paused', 'strategy'].includes(k)) fail(`newstrade:config: unknown key ${k.slice(0, 30)}`);
+    const out = {};
+    for (const k of ['enabled', 'paused']) if (a[k] != null) { if (typeof a[k] !== 'boolean') fail(`${k} must be true or false`); out[k] = a[k]; }
+    if (a.strategy != null) {
+      const s = obj(a.strategy, 'strategy'); out.strategy = {};
+      const NUM = ['maxAgeMin', 'minConfidence', 'confirmWindowMin', 'minMoveSigma', 'maxGiveBackFrac', 'maxLev', 'stopSigma', 'stopMoveFrac', 'takeR', 'takeRLarge', 'maxHoldMin', 'cooldownMin', 'maxTradesPerDay'];
+      for (const [k, v] of Object.entries(s)) {
+        if (k === 'minMagnitude') { out.strategy.minMagnitude = oneOf(v, 'minMagnitude', ['small', 'medium', 'large']); continue; }
+        if (!NUM.includes(k)) fail(`strategy: unknown key ${k.slice(0, 30)}`);
+        out.strategy[k] = num(v, `strategy.${k}`, { min: 0, max: 1440 });
+      }
+    }
+    return out;
+  },
   'swing:status': (a) => none(a, 'swing:status'),
   'swing:t212': (a) => none(a, 'swing:t212'),
   'swing:scan': (a) => { if (a == null) return {}; a = obj(a, 'swing:scan'); if (a.force != null && typeof a.force !== 'boolean') fail('force must be true or false'); return clean({ force: a.force }); },

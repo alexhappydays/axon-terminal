@@ -166,6 +166,8 @@ function createHandlers(engine) {
     'databento:cancel': () => E.databento.cancel(),
     // MEMECOIN desk (engine/solana/desk.js). main.js validated the shapes and asked for native
     // confirmation on live actions; the desk re-checks everything (person-only, clamps, live gate).
+    'newstrade:status': () => E.newstrade.status(),
+    'newstrade:config': (a) => { obj('newstrade:config', a); return E.newstrade.configure(a, 'user'); },
     'swing:status': () => E.swing.status(),
     'swing:config': (a) => { obj('swing:config', a); return E.swing.configure(a, 'user'); },
     'swing:scan': async (a) => { const o = obj('swing:scan', a, { optional: true }); try { const r = await E.swing.scan({ placeOrders: true, force: o.force === true }); return { ok: r.ok, reason: r.reason, placed: r.summary ? r.summary.placed : undefined }; } catch (e) { return { ok: false, reason: e.message }; } },

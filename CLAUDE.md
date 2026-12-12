@@ -23,6 +23,11 @@ Lessons from bugs already found in this codebase. Each has a regression test.
 - The backtest (`scripts/swing_backtest.js`) imports the same `strategy.js` the desk runs: change rules there, then re-run and update `engine/stocks/swing/research.js` and `docs/STOCK_SWING.md`.
 - Trading 212 orders are not idempotent: a future live adapter must never retry an order blindly.
 
+## News trader (engine/newstrade)
+- **Never trade the headline alone**: a Claude read trades only after the price confirms it (`confirm`), and never against the move. Test: `test/newstrade.test.js`.
+- **Leverage ceiling 3x** is enforced in `clampCfg`, whatever settings or Claude say. Claude's output is untrusted: only schema fields are read, and none can change a limit.
+- Work in flight (queued, analysing, watching) is expired on restart, never resumed with stale prices.
+
 ## Verifying UI changes
 - Run the real app headless: `AXON_DATA=<tmp>/data AXON_SHOT=out.png AXON_SKIP_WELCOME=1 AXON_VIEW=<view> xvfb-run -a electron --no-sandbox .`
 - Exercise flows, not just screenshots: drive the app (Playwright `_electron`) through every view and sub-tab and fail on renderer errors.
