@@ -153,3 +153,19 @@ test('settings: only you can change them, and the 3x ceiling holds', () => {
   assert.equal(r.cfg.strategy.maxLev, 3);
   assert.equal(r.cfg.strategy.minConfidence, 0.8);
 });
+
+test('the Claude schema uses only keywords structured output supports (regression: maxItems was rejected)', () => {
+  const BAD = ['maxItems', 'minItems', 'maxLength', 'minLength', 'minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum', 'multipleOf', 'pattern', 'format'];
+  const walk = (node, path) => {
+    if (!node || typeof node !== 'object') return;
+    for (const k of Object.keys(node)) {
+      if (BAD.includes(k) && path.slice(-1)[0] !== 'properties') assert.fail(`unsupported schema keyword '${k}' at ${path.join('.') || 'root'}`);
+      walk(node[k], [...path, k]);
+    }
+  };
+  walk(L.SCHEMA, []);
+  // Limits the schema can no longer express are enforced on the answer instead.
+  const r = L.readsFrom({ novelty: 'new', verification: 'confirmed', coins: [{ coin: 'BTC', direction: 'up', magnitude: 'large', confidence: 7, horizonMin: 99999 }, { coin: 'BTC', direction: 'down', magnitude: 'large', confidence: 0.9, horizonMin: 30 }] }, cfg);
+  assert.equal(r.reads.length, 1, 'one read per coin');
+  assert.equal(r.reads[0].confidence, 1); assert.equal(r.reads[0].horizonMin, 1440);
+});

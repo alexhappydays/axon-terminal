@@ -73,6 +73,9 @@ how big the move could be relative to normal, and how confident you are. Be cons
 - Rumours and unconfirmed single-source claims get low confidence.
 - A scheduled event whose outcome matched expectations is usually "none".
 - Do not invent facts; judge only what the text says.`;
+// Claude's structured output supports only a subset of JSON Schema: no array lengths (maxItems), no
+// string lengths (maxLength) and no number ranges (minimum/maximum). Those limits are enforced in
+// readsFrom() instead. test/newstrade.test.js fails if one of these keywords comes back.
 const SCHEMA = {
   type: 'object', additionalProperties: false,
   required: ['novelty', 'verification', 'eventType', 'coins', 'summary'],
@@ -81,19 +84,19 @@ const SCHEMA = {
     verification: { type: 'string', enum: ['official', 'confirmed', 'reported', 'rumor'] },
     eventType: { type: 'string', enum: ['macro', 'regulation', 'etf_flows', 'institutional', 'exchange', 'hack_exploit', 'protocol', 'legal', 'geopolitical', 'other'] },
     coins: {
-      type: 'array', maxItems: 3,
+      type: 'array',
       items: {
         type: 'object', additionalProperties: false, required: ['coin', 'direction', 'magnitude', 'confidence', 'horizonMin'],
         properties: {
           coin: { type: 'string', enum: COINS.slice() },
           direction: { type: 'string', enum: ['up', 'down', 'none'] },
           magnitude: { type: 'string', enum: ['small', 'medium', 'large'] },
-          confidence: { type: 'number', minimum: 0, maximum: 1 },
-          horizonMin: { type: 'integer', minimum: 5, maximum: 1440 },
+          confidence: { type: 'number' },
+          horizonMin: { type: 'integer' },
         },
       },
     },
-    summary: { type: 'string', maxLength: 240 },
+    summary: { type: 'string' },
   },
 };
 function userPrompt(a) {
@@ -106,13 +109,16 @@ function readsFrom(ans, cfg) {
   if (ans.novelty === 'old' || ans.novelty === 'recap') return { reads: [], why: `Claude: ${ans.novelty} news` };
   if (ans.verification === 'rumor') return { reads: [], why: 'Claude: rumour' };
   const reads = [], why = [];
-  for (const c of ans.coins) {
-    if (!c || !COINS.includes(c.coin)) continue;
+  const seen = new Set();
+  for (const c of ans.coins.slice(0, 3)) {
+    if (!c || !COINS.includes(c.coin) || seen.has(c.coin)) continue;
+    seen.add(c.coin);
     if (c.direction !== 'up' && c.direction !== 'down') { why.push(`${c.coin}: no clear direction`); continue; }
-    const conf = Number(c.confidence);
+    const conf = Math.max(0, Math.min(1, Number(c.confidence)));   // the schema cannot bound it
     if (!(conf >= cfg.minConfidence)) { why.push(`${c.coin}: confidence ${conf.toFixed(2)} < ${cfg.minConfidence}`); continue; }
     if (!(MAG[c.magnitude] >= MAG[cfg.minMagnitude])) { why.push(`${c.coin}: ${c.magnitude} move expected (< ${cfg.minMagnitude})`); continue; }
-    reads.push({ coin: c.coin, side: c.direction === 'up' ? 'long' : 'short', magnitude: c.magnitude, confidence: conf, horizonMin: Math.max(5, Math.min(1440, c.horizonMin | 0)) });
+    if (!MAG[c.magnitude]) { why.push(`${c.coin}: unknown magnitude`); continue; }
+    reads.push({ coin: c.coin, side: c.direction === 'up' ? 'long' : 'short', magnitude: c.magnitude, confidence: conf, horizonMin: Math.max(5, Math.min(1440, Number.isFinite(+c.horizonMin) ? Math.round(+c.horizonMin) : 60)) });
   }
   return { reads, why: why.join('; ') || null };
 }

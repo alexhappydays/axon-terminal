@@ -134,7 +134,7 @@ class NewsTrader {
       rec.stage = 'error'; rec.reasons = [`Claude: ${this.llmState.error}`];
       return;
     }
-    rec.read = { novelty: ans.novelty, verification: ans.verification, eventType: ans.eventType, summary: String(ans.summary || '').slice(0, 240), coins: (ans.coins || []).map((c) => ({ coin: c.coin, direction: c.direction, magnitude: c.magnitude, confidence: c.confidence, horizonMin: c.horizonMin })), latencyMs: this.now() - t0 };
+    rec.read = { novelty: ans.novelty, verification: ans.verification, eventType: ans.eventType, summary: String(ans.summary || '').slice(0, 240), coins: (ans.coins || []).slice(0, 3).map((c) => ({ coin: c.coin, direction: c.direction, magnitude: c.magnitude, confidence: Math.max(0, Math.min(1, Number(c.confidence) || 0)), horizonMin: c.horizonMin })), latencyMs: this.now() - t0 };
     this.recordReads(rec);
     const { reads, why } = L.readsFrom(ans, this.cfg.strategy);
     if (!reads.length) { rec.stage = 'no-trade'; rec.reasons = [why || 'no tradeable read']; return; }
