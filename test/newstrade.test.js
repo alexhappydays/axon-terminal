@@ -169,3 +169,18 @@ test('the Claude schema uses only keywords structured output supports (regressio
   assert.equal(r.reads.length, 1, 'one read per coin');
   assert.equal(r.reads[0].confidence, 1); assert.equal(r.reads[0].horizonMin, 1440);
 });
+
+test('overlapping ticks cannot submit the same trade twice (regression: slow network + 2 s timer)', async () => {
+  const R = rig({ answer: SOL_UP });
+  await R.tr.seed();
+  R.news.emit('articles', [art({ t: R.t0, firstSeenAt: R.t0, publishedAt: R.t0 })]); await settle(); await settle();
+  R.clock.t = NOW;
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const submit = R.tr.exec.submit;
+  R.tr.exec.submit = async (I) => { await gate; return submit(I); };     // a slow order path
+  const a = R.tr.tick(), b = R.tr.tick();                                  // the timer fires again meanwhile
+  release(); await Promise.all([a, b]);
+  assert.equal(R.submitted.length, 1, 'one order only');
+  assert.equal(R.tr.status().pipe[0].stage, 'traded');
+});

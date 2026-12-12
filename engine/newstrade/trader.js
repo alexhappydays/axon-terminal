@@ -153,7 +153,13 @@ class NewsTrader {
   }
 
   /* ------------------------------------------------------------------ the loop */
+  /** One tick at a time: the timer fires every 2 s, but a tick can wait longer on the network. */
   async tick() {
+    if (this.ticking) return;
+    this.ticking = true;
+    try { await this.tickOnce(); } finally { this.ticking = false; }
+  }
+  async tickOnce() {
     const now = this.now();
     this.sample(now);
     this.manageOpen(now);
@@ -172,6 +178,7 @@ class NewsTrader {
     if (c.state === 'waiting') return;
     this.dirty = true;
     if (c.state !== 'confirmed') { w.state = c.state; return; }
+    w.state = 'sending';                       // claimed before any await: nothing else may act on this read
     const block = this.blockers(w.coin, now);
     if (block.length) { w.state = 'rejected'; w.reasons = block; return; }
     const p = this.series[w.coin][this.series[w.coin].length - 1].p;

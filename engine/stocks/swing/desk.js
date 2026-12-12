@@ -156,6 +156,11 @@ class SwingDesk {
   stop() { for (const t of this.timers) clearInterval(t); this.timers = []; if (this.dirty) this.save(); }
 
   async tick() {
+    if (this.ticking) return;                  // a slow price poll must not overlap the next tick
+    this.ticking = true;
+    try { await this.tickOnce(); } finally { this.ticking = false; }
+  }
+  async tickOnce() {
     const now = this.now();
     const st = uscal.status(now);
     // Prices every tick while the market is open; every 5 minutes otherwise (last trade for marks).

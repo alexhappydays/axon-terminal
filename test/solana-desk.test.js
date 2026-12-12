@@ -265,13 +265,25 @@ test('the same position is never sold twice (flatten racing the exit loop)', asy
   assert.equal(R.desk.books.live.closed.length, 1);
 });
 
-test('snapshots are written once per refresh, not once per token', async () => {
+test('snapshots: one async write per refresh, each token at most once a minute, compact rows, size-capped', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'meme-'));
   const R = rig({ dataDir: dir, tokens: [token(), token({ mint: 'Second111111111111111111111111111111111111', symbol: 'TWO' })] });
-  const orig = fs.appendFileSync; let calls = 0;
-  fs.appendFileSync = (...a) => { calls++; return orig(...a); };
-  try { await R.desk.discover(); await R.desk.refresh(); } finally { fs.appendFileSync = orig; }
-  assert.equal(calls, 1);
+  const orig = fs.promises.appendFile; let calls = 0;
+  fs.promises.appendFile = (...a) => { calls++; return orig(...a); };
+  try {
+    await R.desk.discover(); await R.desk.refresh(); await R.desk.recQ;
+    R.desk.refreshN = 0; await R.desk.refresh(); await R.desk.recQ;         // second full refresh within a minute
+  } finally { fs.promises.appendFile = orig; }
+  assert.equal(calls, 1, 'nothing new to write within the minute');
+  const f = fs.readdirSync(path.join(dir, 'solana')).find((x) => x.startsWith('snap-'));
+  const rows = fs.readFileSync(path.join(dir, 'solana', f), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.equal(rows.length, 2);
+  assert.ok(rows[0].priceNative > 0 && rows[0].txns && !('name' in rows[0]) && !('url' in rows[0]), 'compact: no display-only fields');
+  const { pruneSnaps } = require('../engine/solana/desk');
+  const d2 = fs.mkdtempSync(path.join(os.tmpdir(), 'prune-'));
+  for (const day of ['2026-01-01', '2026-01-20', '2026-01-21']) fs.writeFileSync(path.join(d2, `snap-${day}.jsonl`), 'x');
+  await pruneSnaps(d2, Date.parse('2026-01-22T00:00:00Z'));
+  assert.deepEqual(fs.readdirSync(d2).sort(), ['snap-2026-01-20.jsonl', 'snap-2026-01-21.jsonl'], 'older than 7 days removed');
 });
 
 test('the decision log survives a restart (reasons behind open positions are not lost)', async () => {

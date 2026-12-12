@@ -172,12 +172,14 @@ function render() {
   const rows = sortCandidates(S.candidates.map((c) => ({ ...c, bs: c.sells ? c.buys / c.sells : null })), V.sort.key, V.sort.dir);
   const head = h('thead', h('tr', ...cols.map(([k, l, c]) => h(`th.sort${c ? '.' + c : ''}${V.sort.key === k ? '.sorted' : ''}`, { 'data-k': k }, l + (V.sort.key === k ? (V.sort.dir > 0 ? ' ▲' : ' ▼') : '')))));
   const tb = h('tbody', ...(rows.length ? rows.map((c) => h(`tr${c.mint === V.sel ? '.sel' : ''}${now - c.t > 30000 ? '.stale' : ''}`, { 'data-m': c.mint, title: c.reasons.join(' | ') },
-    td(c.symbol, 'l hi'), td(h(`span.mm-tag.${STAGE_CLS[c.stage] || 'dim'}`, c.stage), 'l'), td(String(c.score), c.pass ? '' : 'dim'), td(fmtPx(c.priceUsd)), td(fmtChg(c.m5), signCls(c.m5)), td(fmtChg(c.h1), signCls(c.h1)),
+    td(h('span', c.symbol, c.setup === 'established' ? h('span.dim', ' · EST') : null), 'l hi'), td(h(`span.mm-tag.${STAGE_CLS[c.stage] || 'dim'}`, c.stage), 'l'), td(String(c.score), c.pass ? '' : 'dim'), td(fmtPx(c.priceUsd)), td(fmtChg(c.m5), signCls(c.m5)), td(fmtChg(c.h1), signCls(c.h1)),
     td(fmtChg(c.sinceLaunch), signCls(c.sinceLaunch)), td(c.bs == null ? '—' : c.bs.toFixed(2), c.bs >= 1 ? 'up' : 'dn'), td(c.h1Buys == null ? '—' : String(c.h1Buys)), td(fmtUsdShort(c.liq)), td(c.ageMin == null ? '—' : fmtDur(c.ageMin * 60000), 'dim'), td(fmtAgo(c.t, now), 'dim')))
     : [h('tr', h('td.wrap.dim', { colspan: cols.length }, S.running ? 'Discovering tokens… Zero signals is normal: every filter and safety check must pass.' : 'Desk stopped. Press START to scan (paper mode places no real orders).'))]));
   mountKids(E.scanT, head, tb);
   const D = S.discovery || {}, C = S.cadence || {};
-  E.scan.meta.textContent = `discovery: GeckoTerminal ${D.trendingError ? 'unavailable' : `trending ${D.trending ?? '—'} (${D.trending5m ?? 0} moving in 5m)`} + DexScreener · hot tokens every ${C.hotMs ? C.hotMs / 1000 : '—'}s, all every ${C.fullMs ? C.fullMs / 1000 : '—'}s · ${S.quarantined} malformed dropped · not affiliated with Axiom`;
+  const J = D.jupiter, F = S.funnel || {};
+  const topBlock = Object.entries(F.reasons || {}).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, n]) => `${k.replace(/#/g, '…')} (${n})`).join(' · ');
+  E.scan.meta.textContent = `funnel: ${F.evaluated ?? 0} checked → ${F.passed ?? 0} signals (survivor ${F.bySetup ? F.bySetup.survivor : 0}, established ${F.bySetup ? F.bySetup.established : 0})${topBlock ? ` · top blockers: ${topBlock}` : ''} · discovery: Jupiter ${J ? (J.error ? J.error : `${(J.counts.toptraded || 0) + (J.counts.toporganicscore || 0) + (J.counts.toptrending || 0)} ranked`) : '—'} + GeckoTerminal ${D.trendingError ? 'unavailable' : `trending ${D.trending ?? '—'} (${D.trending5m ?? 0} moving in 5m)`} + DexScreener · hot tokens every ${C.hotMs ? C.hotMs / 1000 : '—'}s, all every ${C.fullMs ? C.fullMs / 1000 : '—'}s · ${S.quarantined} malformed dropped · data: DexScreener, GeckoTerminal (CoinGecko), Jupiter · not affiliated with Axiom · not investment advice`;
   // ---- detail
   const c = S.candidates.find((x) => x.mint === V.sel) || S.candidates[0];
   if (c) {

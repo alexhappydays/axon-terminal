@@ -15,6 +15,7 @@ const LAMPORTS = 1_000_000_000n;
 
 const DEX = 'https://api.dexscreener.com';
 const JUP = 'https://api.jup.ag/swap/v2';
+const { metaFromJupiter } = require('./established');
 
 // Budgets from the providers' published limits, kept below them: DexScreener profiles/boosts
 // 60/min, pairs/tokens 300/min; Jupiter keyless 0.5 req/s (key: higher); public RPC is strict.
@@ -173,6 +174,34 @@ class SolanaData {
   jupHeaders() { const k = this.getConfig().jupKey; return k ? { 'x-api-key': k } : {}; }
 
   /** Quote-only without taker (transaction: null). With taker: an unsigned transaction to sign. */
+  /**
+   * Jupiter Tokens v2 rankings (free with your Jupiter key): most traded, most organic and trending over
+   * the last 5 minutes, 100 tokens each. One list per call, each at most once a minute. Also returns the
+   * token data the established setup needs (organic score, holders, audit). No key: no lists (skipped).
+   */
+  async jupiterLists(now = this.now()) {
+    this.jl = this.jl || { at: {}, meta: new Map(), lastErr: null, lastOk: null, counts: {} };
+    if (!this.getConfig().jupKey) { this.jl.lastErr = 'add your free Jupiter API key for wider discovery'; return []; }
+    const due = ['toptraded', 'toporganicscore', 'toptrending'].map((c) => ({ c, late: now - (this.jl.at[c] || 0) - 60e3 })).filter((x) => x.late >= 0).sort((a, b) => b.late - a.late)[0];
+    if (!due || now - (this.jl.lastAt || 0) < 15e3) return [];
+    this.jl.lastAt = now; this.jl.at[due.c] = now;
+    this.syncJupBudget();
+    try {
+      const r = await this.req({ url: `https://api.jup.ag/tokens/v2/${due.c}/5m?limit=100`, headers: this.jupHeaders(), retries: 1 });
+      const out = [];
+      for (const x of Array.isArray(r.data) ? r.data : []) {
+        const m = metaFromJupiter(x);
+        if (!m || !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(m.mint)) continue;
+        this.jl.meta.set(m.mint, { ...m, t: now });
+        out.push(m.mint);
+      }
+      if (this.jl.meta.size > 2000) { const old = [...this.jl.meta.entries()].sort((a, b) => a[1].t - b[1].t).slice(0, this.jl.meta.size - 1500); for (const [k] of old) this.jl.meta.delete(k); }
+      this.jl.counts[due.c] = out.length; this.jl.lastOk = now; this.jl.lastErr = null;
+      return out;
+    } catch (e) { this.jl.lastErr = String(e.message || e).slice(0, 160); return []; }
+  }
+  jupMeta(mint) { const m = this.jl && this.jl.meta.get(mint); return m && this.now() - m.t < 30 * 60e3 ? m : null; }
+
   /** Jupiter's free key allows 1 request/s (60/min); keyless 0.5/s. Budget follows the key, kept below. */
   syncJupBudget() {
     const want = this.getConfig().jupKey ? 55 : 28;

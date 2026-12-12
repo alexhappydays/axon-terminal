@@ -129,7 +129,7 @@ test('desk: the hot set refreshes between full refreshes, and the adaptive level
   const st = desk.status();
   assert.equal(st.adaptive.name, 'NORMAL');
   assert.equal(st.cadence.hotMs, 4000);
-  assert.equal(st.cadence.fullMs, 12000);
+  assert.equal(st.cadence.fullMs, 16000);
   assert.equal(desk.configure({ adaptive: false }).ok, true);
   assert.equal(desk.status().adaptive.enabled, false);
 });

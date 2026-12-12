@@ -29,6 +29,11 @@ Lessons from bugs already found in this codebase. Each has a regression test.
 - Work in flight (queued, analysing, watching) is expired on restart, never resumed with stale prices.
 - **Hyperliquid (`engine/hl/`)**: signing must keep matching the official SDK vectors (`test/hl-sign.test.js`). Exchange actions are sent once (`retries: 0`), carry a cloid and `expiresAfter`; an unknown outcome is resolved by cloid (`resolveUnknown`), never re-sent. Entry, stop and take-profit go in one `normalTpsl` action; margin is isolated. Test: `test/hl-live.test.js`.
 
+## Headless server (server/headless.js)
+- **Paper only**: the runner refuses money-moving keys (`REFUSED`: solWallet, hlAgentKey, hlAgentKeyTestnet) and the secrets file must be mode 600. Never add a live-approval path to it. Test: `test/headless.test.js`.
+- The engine must stay Electron-free (no `require('electron')` under engine/); the server installs production dependencies only.
+- Timers that call async work (`tick`) guard against overlap (`this.ticking`); claim state before any await. Test: `test/newstrade.test.js` (overlapping ticks).
+
 ## Verifying UI changes
 - Run the real app headless: `AXON_DATA=<tmp>/data AXON_SHOT=out.png AXON_SKIP_WELCOME=1 AXON_VIEW=<view> xvfb-run -a electron --no-sandbox .`
 - Exercise flows, not just screenshots: drive the app (Playwright `_electron`) through every view and sub-tab and fail on renderer errors.

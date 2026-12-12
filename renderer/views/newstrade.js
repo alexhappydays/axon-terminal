@@ -129,7 +129,7 @@ function render() {
   // ---- pipeline
   E.seg.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.f === V.filter));
   const rows = S.pipe.filter((r) => V.filter === 'all' || (V.filter === 'traded' ? r.stage === 'traded' : ['queued', 'analysing', 'watching', 'traded'].includes(r.stage)));
-  E.pipe.meta.textContent = `${S.pipe.length} headlines · RSS every 45 s, CryptoPanic every 60 s`;
+  E.pipe.meta.textContent = `${S.pipe.length} headlines · publisher RSS feeds every 45 s, news via CryptoPanic every 60 s · prices: Hyperliquid · not investment advice`;
   const check = (r) => { const w = (r.watch || []).find((x) => x.m) || (r.watch || [])[0]; if (!w) return '—'; return w.m && w.m.movePct != null ? `${w.coin} ${pct(w.m.movePct)} · ${w.m.sigmas != null ? w.m.sigmas.toFixed(1) + 'σ' : ''}` : w.coin; };
   const reason = (r) => { const w = (r.watch || []).find((x) => x.state === r.stage) || (r.watch || [])[0]; return (w && w.reasons && w.reasons.length ? w.reasons : r.reasons || []).join('; ') || (r.read && r.read.summary) || ''; };
   mountKids(E.pipeT, h('thead', h('tr', h('th.l', 'Age'), h('th.l', 'Source'), h('th.l', 'Headline'), h('th.l', 'Claude'), h('th.l', 'Price check'), h('th.l', 'State'))),

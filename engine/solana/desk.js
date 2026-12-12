@@ -22,6 +22,7 @@ const { SolBook } = require('./book');
 const { LiveSwap } = require('./live');
 const livegate = require('./livegate');
 const { Adaptive, LEVEL_NAMES } = require('./adaptive');
+const EST = require('./established');
 const { loadWallet } = require('./signer');
 
 const MIN = 60e3;
@@ -34,7 +35,7 @@ function isDefiniteNoRoute(e) {
 const DISCOVERY = ['token-profiles', 'token-boosts-latest', 'token-boosts-top'];
 
 function defaultConfig() {
-  return { running: false, paused: false, env: 'paper', strategy: {}, exits: {}, risk: {}, safety: {}, liveCapSol: 0, liveAuthorized: false, maxTracked: 120, trackTtlMin: 90, recordSnapshots: true };
+  return { running: false, paused: false, env: 'paper', strategy: {}, exits: {}, risk: {}, safety: {}, liveCapSol: 0, liveAuthorized: false, maxTracked: 220, trackTtlMin: 90, recordSnapshots: true, established: true };
 }
 
 class MemeDesk {
@@ -46,7 +47,10 @@ class MemeDesk {
     Object.assign(this, { store, dataDir, getSecret, killed, emit, audit, log, now });
     // Hot set (held, signalling, near-signal, trending in the last 5 minutes) every 4 s; everything
     // tracked every 3rd tick (12 s). Positions every 3 s. DexScreener budget: ~40 of 55 calls/min.
-    this.iv = { probe: 30e3, discover: 20e3, refresh: 4e3, fullEvery: 3, positions: 3e3, ...intervals };
+    // 220 tracked tokens = 8 DexScreener calls per full refresh; full every 4th tick (16 s) keeps the total
+    // (full ~30/min + hot ~15/min + discovery ~3/min) under the 55/min budget.
+    this.iv = { probe: 30e3, discover: 20e3, refresh: 4e3, fullEvery: 4, positions: 3e3, ...intervals };
+    this.funnel = { at: 0, evaluated: 0, passed: 0, bySetup: {}, reasons: {} };
     this.hot = new Set(); this.refreshN = 0; this.lastDexDiscover = 0;
     this.adaptive = new Adaptive(store.load('meme-adaptive', null));
     const saved = store.load('meme', null);
@@ -97,6 +101,7 @@ class MemeDesk {
     if (patch.running != null) { set('running', patch.running === true); if (this.cfg.running) this.start(); else this.stopTimers(); }
     if (patch.paused != null) set('paused', patch.paused === true);
     if (patch.adaptive != null) set('adaptive', patch.adaptive !== false);
+    if (patch.established != null) set('established', patch.established !== false);
     this.saveCfg();
     if (changes.length) this.audit('meme-config', { by, changes, env: this.cfg.env });
     this.push();
@@ -169,7 +174,8 @@ class MemeDesk {
     // DexScreener's promoted lists change slowly: once a minute is enough (saves budget for refreshes).
     let dex = [];
     if (t - this.lastDexDiscover >= 60e3) { this.lastDexDiscover = t; dex = await this.data.discover(DISCOVERY); }
-    for (const m of [...trending, ...dex]) if (!this.tracked.has(m)) this.tracked.set(m, t);
+    const jup = this.cfg.established === false ? [] : await this.data.jupiterLists(t);
+    for (const m of [...trending, ...dex, ...jup]) if (!this.tracked.has(m)) this.tracked.set(m, t);
     for (const m of trending) this.tracked.set(m, t);   // still trending: keep it from expiring
     const held = new Set([...this.books.paper.positions, ...this.books.live.positions].map((p) => p.mint));
     const drop = (m) => { this.tracked.delete(m); this.history.delete(m); this.candidates.delete(m); };
@@ -179,20 +185,32 @@ class MemeDesk {
   }
 
   /** One append per refresh (not per token). */
+  /**
+   * Snapshot recorder for later replay/backtests. Compact rows (only the fields the strategies read), each
+   * token at most once a minute, 7 days kept and at most 1 GB in total (oldest days go first). Writes are
+   * asynchronous and serialized so the engine never blocks on disk.
+   * (The previous version wrote every full refresh in full: about 600 MB a day at 220 tracked tokens.)
+   */
   record(snaps) {
     if (!this.cfg.recordSnapshots || !this.snapDir || !snaps.length) return;
-    const p = snaps[0];
-    try {
-      fs.mkdirSync(this.snapDir, { recursive: true });
-      const day = new Date(p.t).toISOString().slice(0, 10);
-      fs.appendFileSync(path.join(this.snapDir, `snap-${day}.jsonl`), snaps.map((x) => JSON.stringify(x)).join('\n') + '\n');
-      if (this.lastPrune !== day) {
-        this.lastPrune = day;
-        const cutoff = new Date(p.t - 14 * 86400e3).toISOString().slice(0, 10);
-        for (const f of fs.readdirSync(this.snapDir)) { const m = /^snap-(\d{4}-\d{2}-\d{2})\.jsonl$/.exec(f); if (m && m[1] < cutoff) fs.unlinkSync(path.join(this.snapDir, f)); }
-      }
-    } catch (e) { this.log('warn', `[meme] snapshot record: ${e.message}`); }
+    this.lastRec = this.lastRec || new Map();
+    const rows = [];
+    for (const x of snaps) {
+      if (now0(this.lastRec.get(x.mint)) > x.t - 60e3) continue;
+      this.lastRec.set(x.mint, x.t);
+      rows.push(JSON.stringify(compactSnap(x)));
+    }
+    if (this.lastRec.size > 5000) for (const [k, t] of this.lastRec) if (t < snaps[0].t - 3600e3) this.lastRec.delete(k);
+    if (!rows.length) return;
+    const day = new Date(snaps[0].t).toISOString().slice(0, 10);
+    const file = path.join(this.snapDir, `snap-${day}.jsonl`);
+    this.recQ = (this.recQ || Promise.resolve()).then(async () => {
+      await fs.promises.mkdir(this.snapDir, { recursive: true });
+      await fs.promises.appendFile(file, rows.join('\n') + '\n');
+      if (this.lastPrune !== day) { this.lastPrune = day; await pruneSnaps(this.snapDir, snaps[0].t); }
+    }).catch((e) => this.log('warn', `[meme] snapshot record: ${e.message}`));
   }
+
 
   async refresh() {
     const held = [...this.books.paper.positions, ...this.books.live.positions].map((p) => p.mint);
@@ -204,11 +222,19 @@ class MemeDesk {
     const now = this.now();
     const sc = { ...this.strat(), __clamped: true };
     const passing = [], fresh = [];
+    const fun = { at: now, evaluated: 0, passed: 0, bySetup: { survivor: 0, established: 0 }, reasons: {} };
     for (const [mint, snap] of pairs) {
       const h = this.history.get(mint) || [];
       if (!h.length || snap.t > h[h.length - 1].t) { h.push(snap); if (h.length > 360) h.splice(0, h.length - 360); this.history.set(mint, h); fresh.push(snap); }
-      const d = strategy.evaluate(h, sc, now);
+      // Two setups: survivor (young pairs) and established breakout (older, deep, organic). The first that
+      // passes wins; otherwise keep the decision that got furthest (fewest reasons) for the view.
+      const d1 = strategy.evaluate(h, sc, now);
+      const d2 = this.cfg.established === false ? null : EST.evaluateEstablished(h, null, now, this.data.jupMeta(mint));
+      const d = (d1 && d1.pass) ? d1 : (d2 && d2.pass) ? d2 : [d1, d2].filter(Boolean).sort((a, b) => a.reasons.length - b.reasons.length)[0];
       if (!d) continue;
+      fun.evaluated++;
+      if (d.pass) { fun.passed++; fun.bySetup[d.setup || 'survivor']++; }
+      else { const k = String(d.reasons[0] || '').replace(/[\d.$%,]+/g, '#').replace(/\s+/g, ' ').slice(0, 60); fun.reasons[k] = (fun.reasons[k] || 0) + 1; }
       const holding = held.includes(mint);
       // Hot: passing, or failing on at most two counts that are not structural (age, quote, liquidity).
       const structural = (d.reasons || []).some((r) => /^pair |^quote |liquidity \$|older than|not a survivor|unknown/.test(r));
@@ -216,11 +242,11 @@ class MemeDesk {
       if (d.pass && !holding) this.adaptive.signal(mint, d.symbol, snap.priceNative, now);
       const prev = this.candidates.get(mint);
       const keepStage = prev && ['UNSAFE', 'PROPOSED'].includes(prev.stage) && d.pass;
-      this.candidates.set(mint, { mint, symbol: d.symbol, score: d.score, pass: d.pass, f: d.f, snap, t: now,
+      this.candidates.set(mint, { mint, symbol: d.symbol, setup: d.setup || 'survivor', score: d.score, pass: d.pass, f: d.f, snap, t: now,
         stage: holding ? 'HOLDING' : keepStage ? prev.stage : d.pass ? 'SIGNAL' : 'FILTERED', reasons: holding ? ['position open: managed by exit rules'] : keepStage ? prev.reasons : d.reasons });
       if (d.pass && !holding) passing.push(d);
     }
-    if (full) { this.record(fresh); this.adaptive.setBreadth([...pairs.values()]); }
+    if (full) { this.record(fresh); this.adaptive.setBreadth([...pairs.values()]); this.funnel = fun; }
     for (const m of this.hot) if (!this.tracked.has(m) && !held.includes(m)) this.hot.delete(m);
     this.adaptive.resolve((m) => this.history.get(m), now);
     const lv = this.adaptive.update(now);
@@ -265,6 +291,7 @@ class MemeDesk {
   /** 'SKIP' = rejected before any expensive call (try the next candidate); 'REJECTED' / 'ENTERED' / 'PROPOSED' otherwise. */
   async tryEnter(d) {
     const env = this.cfg.env, now = this.now(), r = this.risk();
+    if (env === 'live' && d.strategy !== strategy.STRATEGY.id) { this.setStage(d.mint, 'RISK_BLOCKED', [`${d.strategy} is paper-only until it has its own paper record`]); return 'SKIP'; }
     if (env === 'live' && [...this.proposals.values()].some((p) => p.mint === d.mint)) return 'SKIP';
     let safety = this.safetyCache.get(d.mint);
     if (safety && !safety.passed && now - safety.t < 10 * MIN) { this.setStage(d.mint, 'UNSAFE', safety.reasons); return 'SKIP'; }
@@ -367,7 +394,8 @@ class MemeDesk {
         if (value != null) b.mark(p.id, value);
         const snap = (this.history.get(p.mint) || []).slice(-1)[0];
         const live = strategy.liveFeatures(this.history.get(p.mint) || [], this.now());
-        const why = strategy.decideExit({ cost: p.cost, peak: p.peak, opened: p.opened, entryLiq: p.entryLiq }, { value, liq: snap ? snap.liq : null, now: this.now(), noRoute: this.noRoute.get(p.id) || 0, live }, this.cfg.exits);
+        const exitCfg = p.strategy === EST.ESTABLISHED.id ? EST.EST_EXITS : this.cfg.exits;
+        const why = strategy.decideExit({ cost: p.cost, peak: p.peak, opened: p.opened, entryLiq: p.entryLiq }, { value, liq: snap ? snap.liq : null, now: this.now(), noRoute: this.noRoute.get(p.id) || 0, live }, exitCfg);
         if (why) await this.exit(env, p, why, quote);
       }
     }
@@ -435,14 +463,15 @@ class MemeDesk {
     const cands = [...this.candidates.values()]
       .sort((a, b) => ({ HOLDING: 0, PROPOSED: 0, ENTERED: 1, SIGNAL: 1 }[a.stage] ?? 2) - ({ HOLDING: 0, PROPOSED: 0, ENTERED: 1, SIGNAL: 1 }[b.stage] ?? 2) || b.score - a.score || (b.snap.liq || 0) - (a.snap.liq || 0))
       .slice(0, 100)
-      .map((c) => ({ mint: c.mint, symbol: c.symbol, name: c.snap.name, score: c.score, pass: c.pass, stage: c.stage, reasons: c.reasons, t: c.snap.t,
+      .map((c) => ({ mint: c.mint, symbol: c.symbol, setup: c.setup || 'survivor', name: c.snap.name, score: c.score, pass: c.pass, stage: c.stage, reasons: c.reasons, t: c.snap.t,
         priceUsd: c.snap.priceUsd, liq: c.snap.liq, fdv: c.snap.fdv, m5: c.snap.chg.m5 ?? null, h1: c.snap.chg.h1 ?? null, sinceLaunch: c.f.sinceLaunch,
         ageMin: c.f.ageMin, buys: c.f.m5Buys, sells: c.f.m5Sells, h1Buys: c.f.h1Buys, volAccel: c.f.volAccel, url: c.snap.url, dex: c.snap.dex,
         spark: (this.history.get(c.mint) || []).slice(-60).map((s) => [s.t, s.priceUsd]) }));
     return {
       t: now, cfg: this.publicCfg(), running: this.timers.length > 0, killed: this.killed(),
       strategy: strategy.STRATEGY, health: this.data.health.view(120e3, now), quarantined: this.data.quarantined, lastTick: this.lastTick,
-      tracked: this.tracked.size, discovery: { trending: this.data.gt.cache.length, trending5m: this.data.gt.by['5m'].length, trendingOkAt: this.data.gt.lastOk, trendingError: this.data.gt.lastErr, hot: this.hot.size },
+      tracked: this.tracked.size, funnel: this.funnel, setups: { established: this.cfg.established !== false, establishedPerf: this.books.paper.performance((p) => p.strategy === EST.ESTABLISHED.id) },
+      discovery: { jupiter: this.data.jl ? { counts: this.data.jl.counts, error: this.data.jl.lastErr, okAt: this.data.jl.lastOk, known: this.data.jl.meta.size } : null, trending: this.data.gt.cache.length, trending5m: this.data.gt.by['5m'].length, trendingOkAt: this.data.gt.lastOk, trendingError: this.data.gt.lastErr, hot: this.hot.size },
       adaptive: { enabled: this.cfg.adaptive !== false, ...this.adaptive.view() }, cadence: { hotMs: this.iv.refresh, fullMs: this.iv.refresh * this.iv.fullEvery, positionsMs: this.iv.positions }, candidates: cands, decisions: this.decisions.slice(0, 80),
       proposals: [...this.proposals.values()].map((p) => ({ id: p.id, t: p.t, mint: p.mint, symbol: p.symbol, score: p.score, sizeSol: Number(p.lamports) / 1e9, reasons: p.decision.reasons, expiresIn: Math.max(0, 60e3 - (now - p.t)) })),
       paper: this.books.paper.view(), live: this.books.live.view(),
@@ -452,4 +481,22 @@ class MemeDesk {
   }
 }
 
-module.exports = { MemeDesk, defaultConfig, isDefiniteNoRoute };
+const now0 = (v) => (Number.isFinite(v) ? v : -Infinity);
+/** Fields the strategies and a replay need; drops names, URLs and other display-only text. */
+function compactSnap(x) {
+  return { t: x.t, mint: x.mint, symbol: x.symbol, quote: x.quote, pair: x.pair, dex: x.dex, priceNative: x.priceNative, priceUsd: x.priceUsd, liq: x.liq, fdv: x.fdv, created: x.created,
+    txns: { m5: x.txns && x.txns.m5, h1: x.txns && x.txns.h1 }, vol: { m5: x.vol && x.vol.m5, h1: x.vol && x.vol.h1 }, chg: x.chg };
+}
+const SNAP_KEEP_DAYS = 7, SNAP_MAX_BYTES = 1024 ** 3;
+async function pruneSnaps(dir, t) {
+  const cutoff = new Date(t - SNAP_KEEP_DAYS * 86400e3).toISOString().slice(0, 10);
+  const files = (await fs.promises.readdir(dir)).map((f) => [f, /^snap-(\d{4}-\d{2}-\d{2})\.jsonl$/.exec(f)]).filter(([, m]) => m).sort((a, b) => (a[1][1] < b[1][1] ? -1 : 1));
+  let total = 0;
+  const sized = [];
+  for (const [f, m] of files) { const st = await fs.promises.stat(path.join(dir, f)); sized.push({ f, day: m[1], size: st.size }); total += st.size; }
+  for (const x of sized) {
+    if (x.day < cutoff || total > SNAP_MAX_BYTES) { await fs.promises.unlink(path.join(dir, x.f)); total -= x.size; }
+  }
+}
+
+module.exports = { MemeDesk, compactSnap, pruneSnaps, defaultConfig, isDefiniteNoRoute };
