@@ -52,11 +52,47 @@ Status: **paper** (book `newsflash`). Live trading is planned on Hyperliquid, wh
 
 **Study of Claude's reads.** Every read is scored at +5, +15 and +60 minutes against Claude's direction, net of 0.12% costs, including reads that were never traded. If tradeable reads aren't right more than half the time, with a positive median, they aren't worth trading.
 
-## Live (next step)
+## Live (Hyperliquid)
 
-The live adapter needs:
-- **Signing:** secp256k1 signatures, Keccak hashing and msgpack encoding. These come from three small libraries (`@noble/curves`, `@noble/hashes`, `@msgpack/msgpack`), which need your approval to add.
-- **Keys:** a Hyperliquid **API wallet**, which can trade but cannot withdraw, stored in the encrypted key store.
-- **Testnet:** a run on testnet first.
+**Adapter (`engine/hl/`).** Signing is a port of Hyperliquid's official Python SDK. It matches every signature test vector the SDK publishes (`test/hl-sign.test.js`). It uses three libraries: `@noble/curves`, `@noble/hashes` and `@msgpack/msgpack`.
 
-Live trading stays behind the existing live gate: a paper track record, a cap, and per-trade confirmation.
+**Keys.**
+- Your Hyperliquid account address (Settings, read-only field).
+- An **API wallet** per network, under Settings › API keys: testnet and mainnet. An API wallet can place and cancel orders for your account but can never withdraw or transfer funds. Never paste your main wallet's key.
+
+**Orders.** Entry, stop-loss and take-profit go in **one** action. The entry is an IOC limit within 0.5% slippage; the stop and take-profit are reduce-only market triggers (grouping `normalTpsl`), so they sit on the exchange even if the app stops. Margin is **isolated**, so a position can lose at most its margin.
+
+**Never retried.** Each action carries a client order id and expires 30 s after signing. If the outcome is unknown (timeout, network error, 5xx), the action is not sent again: its status is looked up by the client id until it is known or has expired.
+
+**Testnet validation** (NEWS TRADER › Live › VALIDATE ON TESTNET) runs these steps:
+1. Read the markets and your account.
+2. Set isolated leverage.
+3. Place a post-only BTC buy far below the market, so it cannot fill.
+4. Find it by its client id.
+5. Cancel it.
+6. Confirm it is gone.
+
+A pass is valid for 30 days.
+
+**Go-live gate** (`engine/livegate.js`): every check must pass.
+- **News trader paper record:** 7+ days and 20+ closed trades, profit factor ≥ 1.2, a positive return and under 15% drawdown. This is your chosen, shorter record; other books keep the standard 30 days and 30 trades.
+- **Account:** readable, and holding at least the cap.
+- **Cap:** a hard dollar cap, at most $500.
+- **Authorization:** you have explicitly authorized live trading.
+- **Adapter:** validated on testnet, with a mainnet key present.
+
+**Each live trade.**
+1. The confirmed signal becomes a proposal, sized at 0.5% of the account at the stop, with margin within the cap.
+2. You approve it in the app and then in a native confirmation dialog within 90 s.
+3. Before sending, the engine checks the price again and refuses if it moved more than half the stop distance.
+4. One live position at a time.
+5. A time stop closes the position after the read's horizon.
+
+Paper trading continues alongside, so the record keeps building.
+
+**Setup.**
+1. On app.hyperliquid-testnet.xyz, connect your wallet, claim test USDC from the faucet, and create an API wallet at /API.
+2. Paste that API wallet's key as the TESTNET key, and your account address in Settings.
+3. Press VALIDATE ON TESTNET.
+4. For mainnet, repeat step 1 at app.hyperliquid.xyz/API (no faucet) and paste the MAINNET key.
+5. Set the cap and authorization in Settings, then switch NEWS TRADER to LIVE.

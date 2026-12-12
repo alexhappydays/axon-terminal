@@ -27,6 +27,7 @@ Lessons from bugs already found in this codebase. Each has a regression test.
 - **Never trade the headline alone**: a Claude read trades only after the price confirms it (`confirm`), and never against the move. Test: `test/newstrade.test.js`.
 - **Leverage ceiling 3x** is enforced in `clampCfg`, whatever settings or Claude say. Claude's output is untrusted: only schema fields are read, and none can change a limit.
 - Work in flight (queued, analysing, watching) is expired on restart, never resumed with stale prices.
+- **Hyperliquid (`engine/hl/`)**: signing must keep matching the official SDK vectors (`test/hl-sign.test.js`). Exchange actions are sent once (`retries: 0`), carry a cloid and `expiresAfter`; an unknown outcome is resolved by cloid (`resolveUnknown`), never re-sent. Entry, stop and take-profit go in one `normalTpsl` action; margin is isolated. Test: `test/hl-live.test.js`.
 
 ## Verifying UI changes
 - Run the real app headless: `AXON_DATA=<tmp>/data AXON_SHOT=out.png AXON_SKIP_WELCOME=1 AXON_VIEW=<view> xvfb-run -a electron --no-sandbox .`

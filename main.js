@@ -56,13 +56,13 @@ const CHANNELS = Object.freeze([
   'stocks:status', 'stocks:order', 'stocks:cancel', 'stocks:close', 'stocks:watchlist',
   'stocks:search', 'stocks:providers', 'company:profile', 'company:filings', 'company:financials',
   'meme:status', 'meme:config', 'meme:approve', 'meme:flatten', 'meme:selftest',
-  'newstrade:status', 'newstrade:config',
+  'newstrade:status', 'newstrade:config', 'newstrade:approve', 'hl:validate', 'hl:status',
   'swing:status', 'swing:config', 'swing:scan', 'swing:approve', 'swing:flatten', 'swing:reset', 'swing:t212',
   'open:external', 'win',
 ]);
 // Channels main answers itself; everything else goes to the engine.
 const MAIN_CHANNELS = Object.freeze(['keys:set', 'win', 'open:external']);
-const SECRET_NAMES = Object.freeze(['anthropic', 'x', 'cryptopanic', 'telegram', 'discord', 'databento', 'alpacaKey', 'alpacaSecret', 'secContact', 'solRpc', 'jupiter', 'solWallet', 't212Key', 't212Secret']);
+const SECRET_NAMES = Object.freeze(['anthropic', 'x', 'cryptopanic', 'telegram', 'discord', 'databento', 'alpacaKey', 'alpacaSecret', 'secContact', 'solRpc', 'jupiter', 'solWallet', 't212Key', 't212Secret', 'hlAgentKey', 'hlAgentKeyTestnet']);
 
 const KB = 1024;
 const MAX_ARG_BYTES = 64 * KB;          // default cap on one invoke argument (JSON size)
@@ -266,6 +266,7 @@ const VALIDATORS = {
     if (value && name === 'solRpc' && !/^https:\/\/[A-Za-z0-9.-]+(:\d{1,5})?(\/[\x21-\x7e]*)?$/.test(value)) fail('a Solana RPC URL starts with https:// (for example a Helius or QuickNode mainnet URL)');
     if (value && name === 'jupiter' && !/^[\w-]{8,200}$/.test(value)) fail('a Jupiter API key is letters, digits, - and _ (from portal.jup.ag)');
     if (value && (name === 't212Key' || name === 't212Secret') && !/^[\x21-\x7e]{10,200}$/.test(value)) fail('a Trading 212 API key or secret is the text shown once when you create the key (Settings › API in the Trading 212 app)');
+    if (value && (name === 'hlAgentKey' || name === 'hlAgentKeyTestnet') && !/^(0x)?[0-9a-fA-F]{64}$/.test(value)) fail('a Hyperliquid API wallet private key is 64 hex characters (shown once when you create the API wallet at app.hyperliquid.xyz/API). Never paste your main wallet key.');
     if (value && name === 'solWallet' && !/^[1-9A-HJ-NP-Za-km-z]{85,90}$/.test(value)) fail('a Solana private key is the base58 text (about 88 characters) that Phantom or Axiom exports. Use a dedicated hot wallet.');
     return { name, value };
   },
@@ -300,10 +301,15 @@ const VALIDATORS = {
   'liq:watch': (a) => { if (a == null) return null; a = obj(a, 'liq:watch'); return a.key == null ? { key: null } : clean({ key: mkey(a.key), res: a.res == null ? undefined : str(a.res, 'res', { max: 6, re: /^(fine|coarse)$/ }) }); },
   'liq:heatmap': (a) => { a = obj(a, 'liq:heatmap'); return clean({ key: mkey(a.key), since: optNum(a.since, 'since', { min: 0, int: true }) }); },
   'newstrade:status': (a) => none(a, 'newstrade:status'),
+  'newstrade:approve': (a) => { a = obj(a, 'newstrade:approve'); if (typeof a.approve !== 'boolean') fail('approve must be true or false'); return { id: str(a.id, 'id', { max: 64, re: /^[0-9a-f-]{36}$/ }), approve: a.approve }; },
+  'hl:validate': (a) => none(a, 'hl:validate'),
+  'hl:status': (a) => none(a, 'hl:status'),
   'newstrade:config': (a) => {
     a = obj(a, 'newstrade:config');
-    for (const k of Object.keys(a)) if (!['enabled', 'paused', 'strategy'].includes(k)) fail(`newstrade:config: unknown key ${k.slice(0, 30)}`);
+    for (const k of Object.keys(a)) if (!['enabled', 'paused', 'strategy', 'mode', 'liveRiskPct'].includes(k)) fail(`newstrade:config: unknown key ${k.slice(0, 30)}`);
     const out = {};
+    if (a.mode != null) out.mode = oneOf(a.mode, 'mode', ['paper', 'live']);
+    if (a.liveRiskPct != null) out.liveRiskPct = num(a.liveRiskPct, 'liveRiskPct', { min: 0.1, max: 2 });
     for (const k of ['enabled', 'paused']) if (a[k] != null) { if (typeof a[k] !== 'boolean') fail(`${k} must be true or false`); out[k] = a[k]; }
     if (a.strategy != null) {
       const s = obj(a.strategy, 'strategy'); out.strategy = {};
@@ -455,7 +461,7 @@ function invokeTimeoutMs(ch) {
   if (ch === 'backtest' || ch === 'model:train' || ch === 'evolve:run') return 3 * 3600e3;
   if (ch === 'ask') return 10 * 60e3;
   if (ch === 'chart:history' || ch === 'funding:history' || ch === 'perf:query' || ch === 'memory:search' || ch === 'research:result') return 120e3;
-  if (ch === 'state:get' || ch === 'exec:flatten' || ch === 'risk:kill' || ch === 'meme:approve' || ch === 'meme:selftest') return 60e3;
+  if (ch === 'state:get' || ch === 'exec:flatten' || ch === 'risk:kill' || ch === 'meme:approve' || ch === 'meme:selftest' || ch === 'newstrade:approve' || ch === 'hl:validate') return 90e3;
   if (ch === 'meme:flatten') return 180e3;
   return 45e3;
 }
@@ -910,6 +916,13 @@ function runApp({ app, BrowserWindow, ipcMain, shell, safeStorage, Tray, Menu, N
     }
     if (ch === 'swing:reset' && !(await confirmDestructive(`reset the ${arg.book.toUpperCase()} swing book`, { button: 'Reset this book', message: `Reset the ${arg.book.toUpperCase()} stock swing book?`, detail: 'Its paper positions, orders and trade history are deleted and it restarts from its configured capital. The other book is not touched. This cannot be undone.' }))) return { ok: false, reason: 'cancelled: not confirmed in the AXIOM confirmation dialog' };
     if (ch === 'meme:config' && (arg.env === 'live' || arg.liveAuthorized === true) && !(await confirmLive(arg.env === 'live' ? 'switch the memecoin desk to LIVE trading' : 'authorize live memecoin trading', arg.env === 'live' ? 'Entries still need your approval one by one; exits run automatically. Real SOL from your hot wallet is at risk.' : 'This alone sends no order. Live still needs the paper track record, a cap, a funded wallet and the swap self-test.'))) return { ok: false, reason: 'cancelled: not confirmed in the AXIOM confirmation dialog' };
+    if (ch === 'newstrade:config' && arg.mode === 'live' && !(await confirmLive('switch the news trader to LIVE (Hyperliquid mainnet)', 'Each live trade still needs your approval in a dialog like this one. Live only unlocks once the paper record, cap, funded account, your authorization and the testnet validation all pass. Hyperliquid is on the FCA warning list: no FSCS or Ombudsman protection.'))) return { ok: false, reason: 'cancelled: not confirmed in the AXIOM confirmation dialog' };
+    if (ch === 'newstrade:approve' && arg.approve === true) {
+      let pr = null;
+      try { const st = await engineInvoke('newstrade:status'); pr = st && st.live && Array.isArray(st.live.proposals) ? st.live.proposals.find((p) => p.id === arg.id) : null; } catch { /* refused below */ }
+      if (!pr) return { ok: false, reason: 'proposal not found or expired' };
+      if (!(await confirmLive(`LIVE ${String(pr.side).toUpperCase()} ${String(pr.coin).slice(0, 8)} ${pr.lev}x on Hyperliquid`, `Notional $${pr.notional}, margin $${pr.margin} (isolated), loss at the stop about $${pr.risk}. Stop ${pr.stop}, take-profit ${pr.tp}, both placed on the exchange with the entry. News: ${String(pr.title || '').slice(0, 160)}. The engine refuses to send if the price moved more than half the stop distance since the proposal.`))) return { ok: false, reason: 'cancelled: not confirmed in the AXIOM confirmation dialog' };
+    }
     if (ch === 'meme:approve' && arg.approve === true) {
       let pr = null;
       try { const st = await engineInvoke('meme:status'); pr = st && Array.isArray(st.proposals) ? st.proposals.find((p) => p.id === arg.id) : null; } catch { /* refused below */ }

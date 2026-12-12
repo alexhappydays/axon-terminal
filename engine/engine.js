@@ -473,8 +473,14 @@ class Engine extends EventEmitter {
     // --- intelligence modules
     this.intel = new IntelStream({ memory: this.memory, log: log('intel') });
     this.news = new News({ dir: this.dataDir, log: log('news'), getAssets: () => this.hub.registry.perps().map((p) => p.coin), getSecrets: () => ({ cryptopanic: this.secretsMap.cryptopanic, xBearer: this.secretsMap.x }), getSettings: () => ({ xQuery: this.settings.xQuery, xAccounts: this.settings.xAccounts }), rssMs: 45e3, cryptopanicMs: 60e3 });
+    // Hyperliquid order adapter (the venue under Axiom's perps). API-wallet keys per network; validated on testnet.
+    this.hlLive = new (require('./hl/live').HyperliquidLive)({
+      getKey: (net) => this.secretsMap[net === 'mainnet' ? 'hlAgentKey' : 'hlAgentKeyTestnet'] || null,
+      getAccount: () => this.settings.hlAddress, request: require('./net/http').request, log: (lvl, msg) => this.log(lvl, msg),
+    });
     // News trader: Claude reads each headline, the price must confirm, then the 'newsflash' paper book trades.
     this.newstrade = new (require('./newstrade/trader').NewsTrader)({
+      hl: this.hlLive, liveReady: () => this.liveReadiness(),
       news: this.news, llm: this.llm, hub: this.hub, exec: this.exec, book: this.books.newsflash, store: this.store, killed: () => !!this.control.killed,
       getModel: () => (this.settings.llmModels && this.settings.llmModels.newsTrade) || 'claude-sonnet-5-5',
       audit: (what, d) => { if (this.audit) this.audit.write('decision', { what, ...d }); }, emit: (type, d) => this.push(type, d),
@@ -1388,11 +1394,15 @@ class Engine extends EventEmitter {
   liveReadiness() {
     const now = Date.now();
     const acct = this.account && this.account.cache ? this.account.cache.value : null;
-    const key = `${acct ? acct.asOf : 0}|${this.settings.liveCapUsd}|${this.settings.liveAuthorized}|${this.settings.hlAddress}`;
+    const val = this.store.load('hl-validation', null);
+    const key = `${acct ? acct.asOf : 0}|${this.settings.liveCapUsd}|${this.settings.liveAuthorized}|${this.settings.hlAddress}|${val ? val.at : 0}|${!!this.secretsMap.hlAgentKey}`;
     if (this._live && this._live.key === key && now - this._live.at < 15000) return this._live.value;
-    const track = require('./trackrecord').trackRecord(this.books, BOOK_DEFS, { mids: this.hub.numericMids(), now });
+    const track = require('./trackrecord').trackRecord(this.books, BOOK_DEFS, { mids: this.hub.numericMids(), now, gates: { newsflash: require('./newstrade/trader').NEWS_GATE } });
+    // Adapter: validated end to end on Hyperliquid TESTNET (place, find, cancel) within 30 days, and a mainnet key present.
+    const fresh = val && val.ok && now - val.at < 30 * 86400e3;
+    const adapter = { ready: !!(fresh && this.secretsMap.hlAgentKey), detail: fresh ? `validated on Hyperliquid testnet ${new Date(val.at).toISOString().slice(0, 10)} (placed, found and cancelled an order)${this.secretsMap.hlAgentKey ? '' : '; add your MAINNET API wallet key to trade live'}` : null };
     const address = String(this.settings.hlAddress || '');
-    const value = livegate.readiness({ track, account: address && acct ? acct : (address ? { configured: true, error: 'not read yet', address: '' } : null), settings: this.settings, adapter: null });
+    const value = livegate.readiness({ track, account: address && acct ? acct : (address ? { configured: true, error: 'not read yet', address: '' } : null), settings: this.settings, adapter: adapter.ready || fresh ? adapter : null });
     this._live = { key, at: now, value };
     return value;
   }

@@ -31,7 +31,7 @@ export const FIELDS = [
 // =====================================================================================
 // View
 // =====================================================================================
-const V = { visible: false, dirty: true, els: null, timer: null, filter: 'all' };
+const V = { visible: false, dirty: true, els: null, timer: null, filter: 'all', hlAt: 0 };
 const td = (text, c = '') => h(`td${c ? '.' + c.split(' ').filter(Boolean).join('.') : ''}`, text);
 function panel(title, { cls = '', tools = null } = {}) {
   const meta = h('span.vp-meta'), body = h('div.vp-b');
@@ -47,7 +47,14 @@ async function act(ch, arg, okMsg) {
     if (r && r.ok === false) toast(r.reason || 'refused', 'error'); else if (okMsg) toast(okMsg, 'ok');
     const s = await invoke('newstrade:status').catch(() => null);
     if (s) { state.newstrade = s; V.dirty = true; schedule(); }
+    refreshHl(true);
   } catch (e) { toast(e.message, 'error'); } finally { inflight.delete(key); }
+}
+/** Live adapter status (keys, validation, go-live checklist): every 5 s while visible. */
+async function refreshHl(force = false) {
+  if (!force && Date.now() - V.hlAt < 5000) return;
+  V.hlAt = Date.now();
+  try { state.hl = await invoke('hl:status'); V.dirty = true; schedule(); } catch { /* shown as unknown */ }
 }
 // Subscribed at module load (CLAUDE.md): the push only marks the view dirty.
 bus.on('newstrade', (s) => { if (s && typeof s === 'object') state.newstrade = s; V.dirty = true; if (V.visible) schedule(); });
@@ -70,7 +77,10 @@ function mount(root) {
   const pos = panel('Position & trades', { cls: 'nt-pos' });
   const study = panel('Are Claude\'s reads worth trading?', { cls: 'nt-study' });
   const set = panel('Settings', { cls: 'nt-set' });
-  pane.append(stats, pipe.el, pos.el, study.el, set.el);
+  const modeSeg = h('span.vseg', ...[['paper', 'PAPER'], ['live', 'LIVE']].map(([m, l]) => h('button', { type: 'button', 'data-m': m, onclick: () => { const S = state.newstrade; if (S && S.cfg.mode !== m) act('newstrade:config', { mode: m }, m === 'live' ? 'live mode on: trades need your approval' : 'paper only'); } }, l)));
+  const btnVal = h('button.vbtn', { type: 'button', title: 'Places and cancels a resting BTC order far below the market on Hyperliquid TESTNET (test funds). Needed once before live.', onclick: async () => { btnVal.disabled = true; btnVal.textContent = 'VALIDATING…'; const r = await invoke('hl:validate').catch((e) => ({ ok: false, error: e.message })); btnVal.disabled = false; btnVal.textContent = 'VALIDATE ON TESTNET'; toast(r.ok ? 'testnet validation passed' : `testnet validation failed: ${r.error}`, r.ok ? 'ok' : 'error'); V.lastVal = r; refreshHl(true); } }, 'VALIDATE ON TESTNET');
+  const live = panel('Live · Hyperliquid', { cls: 'nt-live', tools: h('span', modeSeg, btnVal) });
+  pane.append(stats, pipe.el, pos.el, study.el, live.el, set.el);
   // Settings built ONCE (re-rendered views would lose focus).
   const inputs = new Map();
   const grid = h('div.mm-params', ...FIELDS.map(([k, label, unit, min, max, step]) => {
@@ -81,7 +91,7 @@ function mount(root) {
     return h('label', h('span', label), el, h('span.dim', unit));
   }));
   set.body.append(grid, h('div.mm-foot.dim', 'Leverage is capped at 3x whatever is typed. Risk per trade comes from the engine\'s risk settings (F7): the stop distance sets the size, so leverage changes margin, not the loss at the stop. Trades go to the "newsflash" paper book.'));
-  V.els = { note, btnOn, btnPause, stats: stats.firstChild, pipe, pipeT, seg, pos, study, set, inputs };
+  V.els = { note, btnOn, btnPause, stats: stats.firstChild, pipe, pipeT, seg, pos, study, set, inputs, live, modeSeg, btnVal };
 }
 
 const schedule = perFrame(() => { if (V.visible && V.dirty) { V.dirty = false; try { render(); } catch (e) { console.error('[newstrade]', e); } } });
@@ -90,7 +100,8 @@ function show() {
   invoke('newstrade:status').then((s) => { state.newstrade = s; V.dirty = true; schedule(); }).catch((e) => toast(`news trader: ${e.message}`, 'error'));
   schedule();
   clearInterval(V.timer);
-  V.timer = setInterval(() => { V.dirty = true; schedule(); }, 1000);
+  V.timer = setInterval(() => { V.dirty = true; schedule(); refreshHl(); }, 1000);
+  refreshHl(true);
 }
 function hide() { V.visible = false; clearInterval(V.timer); V.timer = null; }
 
@@ -138,6 +149,25 @@ function render() {
   E.study.meta.textContent = `price after each read vs Claude's direction, minus ${S.study ? S.study.costPct : '—'}% costs`;
   mountKids(E.study.body, h('table.vt', h('thead', h('tr', h('th.l', 'Reads'), h('th', 'n'), h('th', 'Right'), h('th', 'Median'))), h('tbody', ...block('Tradeable', S.study && S.study.tradeable), ...block('All', S.study && S.study.all))),
     h('div.mm-foot.dim', 'Includes reads that were never traded. If "Tradeable" stays at or below 50% right, or its median stays negative, the reads are not worth trading: raise the confidence bar or stop.'));
+  // ---- live
+  const LV = S.live || {}, HS = state.hl || null;
+  E.modeSeg.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.m === (LV.mode || 'paper')));
+  const rd = HS && HS.readiness;
+  E.live.meta.textContent = rd ? (rd.available ? 'UNLOCKED: each trade still needs your approval' : `locked · ${rd.checks.filter((c) => c.ok).length}/${rd.checks.length} checks`) : 'status unknown';
+  const val = HS && HS.validation;
+  const props = (LV.proposals || []).map((p) => h('div.mm-pr.nt-prop',
+    h('div', h(`b.${p.side === 'long' ? 'up' : 'dn'}`, `LIVE ${p.side.toUpperCase()} ${p.coin} ${p.lev}x`), h('span.mono', ` $${p.notional} · margin $${p.margin} · at stop $${p.risk}`), h('span.dim', ` · ${Math.max(0, Math.round((p.expiresAt - now) / 1000))}s left`), h('div.dim.mm-evr', p.title)),
+    h('div.mm-pra', h('button.vbtn.good', { type: 'button', onclick: () => act('newstrade:approve', { id: p.id, approve: true }, 'sent to Hyperliquid') }, 'APPROVE'), h('button.vbtn', { type: 'button', onclick: () => act('newstrade:approve', { id: p.id, approve: false }, 'rejected') }, 'REJECT'))));
+  const acct = LV.account;
+  mountKids(E.live.body,
+    ...props,
+    LV.error ? h('div.mm-warn', `Hyperliquid: ${LV.error}`) : null,
+    h('div.nt-checks', ...(rd ? rd.checks : []).map((c) => h('div.nt-check', h(`b.${c.ok ? 'up' : 'dn'}`, c.ok ? '✓' : '✗'), ' ', h('span', c.label), h('div.dim', c.detail)))),
+    h('div.nt-keys.dim', HS ? `Account ${HS.account || 'not set (Settings › Hyperliquid wallet address)'} · testnet key ${HS.testnetKey ? `✓ ${String(HS.agentTestnet).slice(0, 10)}…` : '✗'} · mainnet key ${HS.mainnetKey ? `✓ ${String(HS.agentMainnet).slice(0, 10)}…` : '✗'}${val ? ` · testnet validated ${new Date(val.at).toLocaleDateString('en-GB')}` : ''}` : 'loading…'),
+    V.lastVal && !V.lastVal.ok ? h('div.mm-warn', `Validation failed at "${(V.lastVal.steps || []).filter((x) => !x.ok).map((x) => x.name)[0] || 'start'}": ${V.lastVal.error}`) : null,
+    acct ? h('div.dim.nt-keys', `Live account $${Number(acct.accountValue).toFixed(2)} · ${acct.positions.length} position(s)${acct.positions.map((p) => ` · ${p.coin} ${p.szi > 0 ? 'long' : 'short'} ${Math.abs(p.szi)} @ ${p.entryPx}`).join('')}`) : null,
+    (LV.trades || []).length ? h('div', h('div.nt-sub', 'Live orders'), ...LV.trades.slice(0, 8).map((t) => h('div.mm-ev', h('span.dim.mono', new Date(t.t).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })), ' ', h('b', `${t.side.toUpperCase()} ${t.coin} ${t.lev}x`), h('span.dim', ` ${t.status} · ${t.sz ?? ''} @ ${t.avgPx ?? '—'} · stop ${t.stop} · take ${t.tp}`)))) : null,
+    h('div.mm-foot.dim', `Live unlocks only when every check passes. The news trader needs ${LV.gate ? `${LV.gate.minTrades} paper trades over ${LV.gate.minDays}+ days` : 'its paper record'}, profit factor ≥ 1.2, under 15% drawdown. Risk ${LV.liveRiskPct ?? '—'}% of the account per trade, margin (isolated) within your cap. Stop and take-profit sit on the exchange. Hyperliquid is on the FCA warning list.`));
   // ---- settings (values only; never rebuilt)
   for (const [k] of FIELDS) { const el = E.inputs.get(k); if (el && el !== document.activeElement && !el.dataset.dirty) el.value = S.cfg.strategy[k]; }
 }

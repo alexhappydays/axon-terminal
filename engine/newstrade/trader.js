@@ -12,6 +12,15 @@
 // time stop closes positions after their horizon. Claude's text is untrusted: only the validated schema
 // fields are used, and none of them can change a limit.
 const L = require('./logic');
+const crypto = require('crypto');
+const livegate = require('../livegate');
+const { cloidFrom } = require('../hl/sign');
+
+// Live on Hyperliquid mainnet, by the owner's choice, unlocks with a SHORTER paper record than the general
+// gate (7 days and 20 closed trades instead of 30 and 30); profit factor, return and drawdown rules are the same.
+const NEWS_GATE = Object.freeze({ minDays: 7, minTrades: 20, minProfitFactor: 1.2, minReturnPct: 0, maxDrawdownPct: 15 });
+const PROPOSAL_TTL_MS = 90e3;     // a live proposal must be approved within 90 s: news trades go stale fast
+const MAX_DRIFT_FRAC = 0.5;       // refuse at approval if the price ran more than half the stop distance either way
 
 const BOOK = 'newsflash';
 const SAMPLE_MS = 2000, KEEP_MS = 3 * 3600e3, MAX_PIPE = 300, MAX_OUTCOMES = 400;
@@ -24,10 +33,13 @@ class NewsTrader {
    * exec ({ submit, closePosition }), book (Paper for BOOK), store, killed(), audit(what, data), emit(type, data),
    * alert(kind, title, body), log(level, msg), now(), getModel() -> model id or null.
    */
-  constructor({ news, llm, hub, exec, book, store, killed = () => false, audit = () => {}, emit = () => {}, alert = () => {}, log = () => {}, now = Date.now, getModel = () => null } = {}) {
-    Object.assign(this, { news, llm, hub, exec, book, store, killed, audit, emit, alert, log, now, getModel });
+  constructor({ news, llm, hub, exec, book, store, killed = () => false, audit = () => {}, emit = () => {}, alert = () => {}, log = () => {}, now = Date.now, getModel = () => null, hl = null, liveReady = () => null } = {}) {
+    Object.assign(this, { news, llm, hub, exec, book, store, killed, audit, emit, alert, log, now, getModel, hl, liveReady });
     const saved = store.load('newstrade', null) || {};
-    this.cfg = { enabled: saved.enabled !== false, paused: !!saved.paused, strategy: L.clampCfg(saved.strategy || {}) };
+    this.cfg = { enabled: saved.enabled !== false, paused: !!saved.paused, strategy: L.clampCfg(saved.strategy || {}), mode: saved.mode === 'live' ? 'live' : 'paper', liveRiskPct: clampRisk(saved.liveRiskPct) };
+    const lv = store.load('newstrade-live', null) || {};
+    // Proposals never survive a restart (prices moved); live positions are re-read from the exchange.
+    this.live = { proposals: [], trades: Array.isArray(lv.trades) ? lv.trades.slice(-200) : [], open: lv.open && typeof lv.open === 'object' ? lv.open : {}, account: null, error: null, busy: false, lastAcctAt: 0 };
     const st = store.load('newstrade-state', null) || {};
     this.pipe = Array.isArray(st.pipe) ? st.pipe.slice(-MAX_PIPE) : [];
     // Work in flight does not survive a restart (the price wait is in memory, and the news has aged).
@@ -145,6 +157,7 @@ class NewsTrader {
     const now = this.now();
     this.sample(now);
     this.manageOpen(now);
+    await this.manageLive(now).catch((e) => { this.live.error = e.message; });
     for (const w of this.watch) if (w.state === 'watching') await this.check(w, now);
     this.watch = this.watch.filter((w) => w.state === 'watching' || now - w.createdAt < 3600e3);
     for (const rec of this.pipe) if (rec.stage === 'watching' && !rec.watch.some((w) => w.state === 'watching')) rec.stage = rec.watch.some((w) => w.state === 'traded') ? 'traded' : rec.watch[0] ? rec.watch[0].state : 'no-trade';
@@ -170,6 +183,7 @@ class NewsTrader {
       rationale: `[news] ${(this.pipe.find((r) => r.id === w.pipeId) || {}).title || ''}`.slice(0, 600),
       evidence: [`Claude: ${w.side} ${w.coin}, ${w.magnitude}, confidence ${w.confidence.toFixed(2)}`, c.reasons[0], `stop ${pl.stopPct}% · take ${pl.takePct}% (${pl.R}R) · ${pl.lev}x · max hold ${pl.holdMin} min`],
     };
+    if (this.cfg.mode === 'live') await this.proposeLive(w, pl, p, now, intent.rationale.slice(7, 200)).catch((e) => { w.liveNote = `live: ${e.message}`; });
     let r;
     try { r = await this.exec.submit(intent); } catch (e) { r = { ok: false, reason: e.message }; }
     if (!r || !r.ok) { w.state = 'rejected'; w.reasons = [`risk/execution refused: ${String(r && r.reason || 'unknown').slice(0, 200)}`]; return; }
@@ -207,6 +221,100 @@ class NewsTrader {
     }
   }
 
+  /* ------------------------------------------------------------------ live (Hyperliquid mainnet) */
+  async liveAccount(force = false) {
+    if (!this.hl) throw new Error('no Hyperliquid adapter');
+    if (!force && this.live.account && this.now() - this.live.lastAcctAt < 10e3) return this.live.account;
+    try { this.live.account = await this.hl.account('mainnet'); this.live.lastAcctAt = this.now(); this.live.error = null; }
+    catch (e) { this.live.error = e.message; throw e; }
+    return this.live.account;
+  }
+  /** Size a live order inside the cap: risk liveRiskPct of account value, margin (isolated) <= cap. */
+  liveSize(pl, px, acct, capUsd) {
+    let risk = Math.min(capUsd, acct.accountValue * this.cfg.liveRiskPct / 100);
+    let notional = risk / (pl.stopPct / 100);
+    if (notional / pl.lev > capUsd) { notional = capUsd * pl.lev; risk = notional * pl.stopPct / 100; }
+    return { notional, margin: notional / pl.lev, risk, sz: notional / px };
+  }
+  async proposeLive(w, pl, px, now, title) {
+    const ready = this.liveReady();
+    if (!ready || !ready.available) { w.liveNote = `live locked: ${ready && ready.blockers[0] || 'readiness unknown'}`; return; }
+    const acct = await this.liveAccount(true);
+    const z = this.liveSize(pl, px, acct, ready.limits.capUsd);
+    const g = livegate.guardOrder({ strategyId: BOOK, notionalUsd: z.notional, marginUsd: z.margin, riskUsd: z.risk }, { ready, livePositions: acct.positions.length, liveOrders: this.live.proposals.length, approved: true });
+    if (!g.ok) { w.liveNote = `live: ${g.reason}`; return; }
+    const pr = { id: crypto.randomUUID(), coin: w.coin, side: w.side, lev: pl.lev, refPx: px, stop: pl.stop, tp: pl.tp, stopPct: pl.stopPct, takePct: pl.takePct, holdMin: pl.holdMin, notional: +z.notional.toFixed(2), margin: +z.margin.toFixed(2), risk: +z.risk.toFixed(2), sz: z.sz, confidence: w.confidence, title, pipeId: w.pipeId, createdAt: now, expiresAt: now + PROPOSAL_TTL_MS };
+    this.live.proposals.push(pr);
+    w.liveNote = 'live proposal waiting for your approval';
+    this.alert('trade', `APPROVE? LIVE ${pr.side.toUpperCase()} ${pr.coin} ${pr.lev}x`, `$${pr.notional} notional, $${pr.risk} at the stop · ${title} · expires in 90 s`);
+    this.dirty = true;
+  }
+  /** Approve or reject a live proposal. Only the user; main.js also requires a native confirmation. */
+  async decideLive(id, yes, by) {
+    if (by !== 'user') return { ok: false, reason: 'only you can approve a live trade' };
+    const i = this.live.proposals.findIndex((x) => x.id === id);
+    if (i < 0) return { ok: false, reason: 'proposal not found (expired or already decided)' };
+    const pr = this.live.proposals.splice(i, 1)[0];
+    this.dirty = true;
+    if (!yes) { this.audit('news-live-reject', { id, coin: pr.coin }); return { ok: true }; }
+    if (this.now() > pr.expiresAt) return { ok: false, reason: 'proposal expired: news trades go stale fast' };
+    if (this.killed()) return { ok: false, reason: 'kill switch is tripped' };
+    if (this.live.busy) return { ok: false, reason: 'another live order is being sent' };
+    this.live.busy = true;
+    try {
+      const s = this.series[pr.coin], px = s.length ? s[s.length - 1].p : null;
+      if (!(px > 0)) return { ok: false, reason: 'no current price' };
+      const drift = Math.abs(px / pr.refPx - 1) * 100;
+      if (drift > pr.stopPct * MAX_DRIFT_FRAC) return { ok: false, reason: `price moved ${drift.toFixed(2)}% since the proposal (limit ${(pr.stopPct * MAX_DRIFT_FRAC).toFixed(2)}%): not sent` };
+      const ready = this.liveReady();
+      const acct = await this.liveAccount(true);
+      const g = livegate.guardOrder({ strategyId: BOOK, notionalUsd: pr.notional, marginUsd: pr.margin, riskUsd: pr.risk }, { ready, livePositions: acct.positions.length, liveOrders: 0, approved: true });
+      if (!g.ok) return { ok: false, reason: g.reason };
+      const cloid = cloidFrom(`newsflash-${pr.id}`);
+      const lev = await this.hl.setLeverage('mainnet', pr.coin, pr.lev);
+      let res;
+      try {
+        res = await this.hl.placeBracket('mainnet', { coin: pr.coin, side: pr.side, sz: pr.notional / px, refPx: px, slippagePct: 0.5, stopPx: pr.stop, tpPx: pr.tp, cloid });
+      } catch (e) {
+        if (e.definite !== false) throw e;
+        // Unknown outcome: NEVER re-send. Resolve by client order id.
+        const u = await this.hl.resolveUnknown('mainnet', cloid, e.expiresAfter || this.now() + 30e3);
+        res = { status: u.order ? 'unknown-resolved' : 'not-placed', entry: u.order || null, cloid };
+      }
+      const rec = { t: this.now(), id: pr.id, coin: pr.coin, side: pr.side, lev, status: res.status, avgPx: res.entry && res.entry.avgPx || null, sz: res.entry && res.entry.sz || res.sz || null, stop: res.stop || pr.stop, tp: res.tp || pr.tp, notional: pr.notional, risk: pr.risk, title: pr.title, cloid };
+      this.live.trades.push(rec);
+      if (res.status === 'filled' || res.status === 'unknown-resolved') this.live.open[pr.coin] = { openedAt: this.now(), holdMin: pr.holdMin, cloid };
+      this.audit('news-live-order', rec);
+      this.alert('trade', `LIVE ${pr.side.toUpperCase()} ${pr.coin}: ${res.status}`, `${rec.sz ?? ''} @ ${rec.avgPx ?? '—'} · stop ${rec.stop} · take ${rec.tp}`);
+      this.saveLive();
+      return { ok: res.status === 'filled' || res.status === 'unknown-resolved', status: res.status, reason: res.status === 'rejected' ? String(res.entry && res.entry.error || 'rejected') : undefined };
+    } catch (e) {
+      this.live.error = e.message;
+      return { ok: false, reason: e.message };
+    } finally { this.live.busy = false; this.emit('newstrade', this.status()); }
+  }
+  /** Expire stale proposals; time stop for live positions (their stop and take-profit live on the exchange). */
+  async manageLive(now) {
+    const before = this.live.proposals.length;
+    this.live.proposals = this.live.proposals.filter((p) => now <= p.expiresAt);
+    if (this.live.proposals.length !== before) this.dirty = true;
+    if (!this.hl || !Object.keys(this.live.open).length || this.live.busy) return;
+    if (now - this.live.lastAcctAt < 10e3) return;
+    const acct = await this.liveAccount(true);
+    for (const [coin, o] of Object.entries(this.live.open)) {
+      const has = acct.positions.some((p) => p.coin === coin);
+      if (!has) { delete this.live.open[coin]; this.dirty = true; continue; }    // stop or take-profit filled on the exchange
+      if (now - o.openedAt >= o.holdMin * 60e3) {
+        this.live.busy = true;
+        try { await this.hl.closePosition('mainnet', coin); delete this.live.open[coin]; this.alert('trade', `LIVE ${coin} closed: time stop`, `after ${o.holdMin} min`); this.audit('news-live-close', { coin, reason: 'time' }); }
+        catch (e) { this.live.error = `time stop ${coin}: ${e.message}`; }
+        finally { this.live.busy = false; this.dirty = true; }
+      }
+    }
+    this.saveLive();
+  }
+  saveLive() { this.store.save('newstrade-live', { trades: this.live.trades.slice(-200), open: this.live.open }); }
+
   /* ------------------------------------------------------------------ read study */
   recordReads(rec) {
     for (const c of rec.read.coins) {
@@ -241,6 +349,9 @@ class NewsTrader {
     if (typeof p.enabled === 'boolean') this.cfg.enabled = p.enabled;
     if (typeof p.paused === 'boolean') this.cfg.paused = p.paused;
     if (p.strategy && typeof p.strategy === 'object') this.cfg.strategy = L.clampCfg({ ...this.cfg.strategy, ...p.strategy });
+    if (p.mode === 'paper' || p.mode === 'live') this.cfg.mode = p.mode;
+    if (p.liveRiskPct != null) this.cfg.liveRiskPct = clampRisk(p.liveRiskPct);
+    if (this.cfg.mode === 'paper') this.live.proposals = [];
     this.store.save('newstrade', this.cfg);
     this.emit('newstrade', this.status());
     return { ok: true, cfg: this.cfg };
@@ -253,9 +364,12 @@ class NewsTrader {
       prices: Object.fromEntries(L.COINS.map((c) => [c, { p: last(c) ? last(c).p : null, t: last(c) ? last(c).t : null, history: this.series[c].length, sigma1m: L.sigma1m(this.series[c], this.now(), 60) }])),
       queue: this.queue.length, analysing: this.analysing, watching: this.watch.filter((w) => w.state === 'watching').length,
       pipe: this.pipe.slice(-120).reverse(), trades: this.trades.slice(-50).reverse(), day: this.day, open: this.open,
+      live: { mode: this.cfg.mode, liveRiskPct: this.cfg.liveRiskPct, proposals: this.live.proposals, trades: this.live.trades.slice(-30).reverse(), open: this.live.open, account: this.live.account, error: this.live.error, busy: this.live.busy, gate: NEWS_GATE },
       position: pos ? { equity: pos.equity, start: pos.start, pnl: pos.pnl, positions: pos.positions, stats: pos.stats } : null, study: this.study(),
     };
   }
 }
 
-module.exports = { NewsTrader, BOOK };
+function clampRisk(v) { const n = Number(v); return Number.isFinite(n) ? Math.min(2, Math.max(0.1, n)) : 0.5; }
+
+module.exports = { NewsTrader, BOOK, NEWS_GATE, PROPOSAL_TTL_MS };

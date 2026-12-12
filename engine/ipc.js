@@ -167,6 +167,9 @@ function createHandlers(engine) {
     // MEMECOIN desk (engine/solana/desk.js). main.js validated the shapes and asked for native
     // confirmation on live actions; the desk re-checks everything (person-only, clamps, live gate).
     'newstrade:status': () => E.newstrade.status(),
+    'newstrade:approve': (a) => { obj('newstrade:approve', a); const id = str('newstrade:approve', a.id, 'id', { max: 64, re: /^[0-9a-f-]{36}$/ }); if (typeof a.approve !== 'boolean') bad('newstrade:approve', 'approve must be a boolean'); return E.newstrade.decideLive(id, a.approve, 'user'); },
+    'hl:validate': async () => { const r = await E.hlLive.validate(); if (r.ok) E.store.save('hl-validation', { ok: true, at: r.at, agent: r.agent, account: r.account, steps: r.steps }); E._live = null; return r; },
+    'hl:status': () => { const v = E.store.load('hl-validation', null); return { account: E.settings.hlAddress || null, mainnetKey: !!E.secretsMap.hlAgentKey, testnetKey: !!E.secretsMap.hlAgentKeyTestnet, agentMainnet: E.hlLive.agentAddress('mainnet'), agentTestnet: E.hlLive.agentAddress('testnet'), validation: v, readiness: E.liveReadiness() }; },
     'newstrade:config': (a) => { obj('newstrade:config', a); return E.newstrade.configure(a, 'user'); },
     'swing:status': () => E.swing.status(),
     'swing:config': (a) => { obj('swing:config', a); return E.swing.configure(a, 'user'); },

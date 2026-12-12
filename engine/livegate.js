@@ -3,8 +3,8 @@
 // limited to a hard dollar cap, one position at a time and a person approving each trade.
 //
 // This module decides and explains; it cannot trade. It holds no key, signs nothing and talks to no
-// exchange. The order-sending adapter is a separate piece that does not exist in this build
-// (check 'adapter'), so `available` cannot become true here whatever the settings say.
+// exchange. The order-sending adapter (engine/hl/live.js) reports `ready` only after an end-to-end
+// validation on Hyperliquid TESTNET (check 'adapter').
 // Pure functions; tested.
 
 const CAP_MAX_USD = 500;          // the hard dollar cap can be set lower, never higher, in this stage
@@ -52,7 +52,7 @@ function readiness({ track = null, account = null, settings = {}, adapter = null
 
   const adapterOk = !!(adapter && adapter.ready === true);
   add('adapter', 'A live order adapter has been validated on the exchange test network', adapterOk,
-    adapterOk ? (adapter.detail || 'validated') : 'no live exchange adapter is implemented in this build (nothing here can send an order to an exchange)');
+    adapterOk ? (adapter.detail || 'validated') : (adapter && adapter.detail) || 'the Hyperliquid adapter has not been validated on testnet yet (NEWS TRADER › VALIDATE ON TESTNET, with a testnet API wallet key in Settings)');
 
   const blockers = checks.filter((c) => !c.ok).map((c) => c.detail);
   return {
