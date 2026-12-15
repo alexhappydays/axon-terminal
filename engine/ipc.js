@@ -171,6 +171,18 @@ function createHandlers(engine) {
     'hl:validate': async () => { const r = await E.hlLive.validate(); if (r.ok) E.store.save('hl-validation', { ok: true, at: r.at, agent: r.agent, account: r.account, steps: r.steps }); E._live = null; return r; },
     'hl:status': () => { const v = E.store.load('hl-validation', null); return { account: E.settings.hlAddress || null, mainnetKey: !!E.secretsMap.hlAgentKey, testnetKey: !!E.secretsMap.hlAgentKeyTestnet, agentMainnet: E.hlLive.agentAddress('mainnet'), agentTestnet: E.hlLive.agentAddress('testnet'), validation: v, readiness: E.liveReadiness() }; },
     'newstrade:config': (a) => { obj('newstrade:config', a); return E.newstrade.configure(a, 'user'); },
+    // NT: overnight Nasdaq desk (engine/overnight/trader.js). main.js asked for native confirmation on live actions.
+    'overnight:status': () => E.overnight.status(),
+    'overnight:config': (a) => {
+      obj('overnight:config', a);
+      for (const k of Object.keys(a)) if (!['enabled', 'paused', 'mode', 'strategy'].includes(k)) bad('overnight:config', `unknown key ${k.slice(0, 30)}`);
+      if (a.strategy != null) { obj('overnight:config', a.strategy); for (const k of Object.keys(a.strategy)) if (!['lev', 'venue', 'rateApr', 'capUsd', 'approvalLeadMin', 'entryLeadSec', 'exitDelaySec', 'ibkrPort'].includes(k)) bad('overnight:config', `unknown setting ${k.slice(0, 30)}`); }
+      if (a.mode != null && a.mode !== 'paper' && a.mode !== 'live') bad('overnight:config', 'mode must be paper or live');
+      return E.overnight.configure(a, 'user');
+    },
+    'overnight:approve': (a) => { obj('overnight:approve', a); const id = str('overnight:approve', a.id, 'id', { max: 64, re: /^[0-9a-f-]{36}$/ }); if (typeof a.approve !== 'boolean') bad('overnight:approve', 'approve must be a boolean'); return E.overnight.decideLive(id, a.approve, 'user'); },
+    'ibkr:status': () => E.overnight.ibkrStatus(),
+    'ibkr:validate': () => E.overnight.validate(),
     'swing:status': () => E.swing.status(),
     'swing:config': (a) => { obj('swing:config', a); return E.swing.configure(a, 'user'); },
     'swing:scan': async (a) => { const o = obj('swing:scan', a, { optional: true }); try { const r = await E.swing.scan({ placeOrders: true, force: o.force === true }); return { ok: r.ok, reason: r.reason, placed: r.summary ? r.summary.placed : undefined }; } catch (e) { return { ok: false, reason: e.message }; } },

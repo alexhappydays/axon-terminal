@@ -87,13 +87,13 @@ const log = (level, msg) => process.stdout.write(`${ts()} ${level.toUpperCase().
 /** Small read-only summary of the desks, for the status page. */
 async function summary(port) {
   const safe = async (ch) => { try { return await port.invoke(ch, undefined, 15000); } catch (e) { return { error: e.message }; } };
-  const [meme, swing, news] = await Promise.all([safe('meme:status'), safe('swing:status'), safe('newstrade:status')]);
+  const [meme, swing, night] = await Promise.all([safe('meme:status'), safe('swing:status'), safe('overnight:status')]);
   const mp = meme && meme.books && meme.books.paper;
   return {
     at: new Date().toISOString(), mode: 'headless, paper only',
     meme: meme.error ? meme : { running: meme.running, env: meme.env, tracked: meme.tracked, signals: (meme.candidates || []).filter((c) => c.pass).length, funnel: meme.funnel && { checked: meme.funnel.evaluated, signals: meme.funnel.passed }, equitySol: mp && mp.equitySol, open: mp && mp.positions && mp.positions.length, perf: meme.perf, adaptive: meme.adaptive && meme.adaptive.name },
     swing: swing.error ? swing : { lastScan: swing.lastScan && swing.lastScan.session, core: swing.books && { equity: swing.books.core.equity, positions: swing.books.core.positions.length }, small: swing.books && { equity: swing.books.small.equity, positions: swing.books.small.positions.length } },
-    news: news.error ? news : { enabled: news.cfg && news.cfg.enabled, watching: news.watching, trades: (news.trades || []).length, claude: news.llm && (news.llm.ok === false ? `error: ${news.llm.error}` : news.llm.ok ? 'ok' : 'waiting'), equity: news.position && news.position.equity },
+    overnight: night.error ? night : { enabled: night.cfg && night.cfg.enabled, holding: !!(night.paper && night.paper.pending), equity: night.paper && night.paper.cash, nights: night.paper && night.paper.nTrades, next: night.next && night.next.date, data: night.data && (night.data.error || 'ok') },
   };
 }
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);

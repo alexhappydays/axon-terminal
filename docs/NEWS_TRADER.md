@@ -1,5 +1,7 @@
 # News trader (BTC, ETH, SOL perps)
 
+> **Retired on 2026-12-15.** The NT screen now runs the overnight Nasdaq strategy ([`OVERNIGHT.md`](OVERNIGHT.md)). This code is kept but no longer started.
+
 Status: **paper** (book `newsflash`). Live trading is planned on Hyperliquid, which is where Axiom's perps actually trade. It needs a signing adapter (see "Live" below).
 
 ## Research (2026-12-12)

@@ -23,11 +23,18 @@ Lessons from bugs already found in this codebase. Each has a regression test.
 - The backtest (`scripts/swing_backtest.js`) imports the same `strategy.js` the desk runs: change rules there, then re-run and update `engine/stocks/swing/research.js` and `docs/STOCK_SWING.md`.
 - Trading 212 orders are not idempotent: a future live adapter must never retry an order blindly.
 
-## News trader (engine/newstrade)
+## News trader (engine/newstrade): retired 2026-12-15, kept but not started
 - **Never trade the headline alone**: a Claude read trades only after the price confirms it (`confirm`), and never against the move. Test: `test/newstrade.test.js`.
 - **Leverage ceiling 3x** is enforced in `clampCfg`, whatever settings or Claude say. Claude's output is untrusted: only schema fields are read, and none can change a limit.
 - Work in flight (queued, analysing, watching) is expired on restart, never resumed with stale prices.
 - **Hyperliquid (`engine/hl/`)**: signing must keep matching the official SDK vectors (`test/hl-sign.test.js`). Exchange actions are sent once (`retries: 0`), carry a cloid and `expiresAfter`; an unknown outcome is resolved by cloid (`resolveUnknown`), never re-sent. Entry, stop and take-profit go in one `normalTpsl` action; margin is isolated. Test: `test/hl-live.test.js`.
+
+## NT · Overnight Nasdaq (engine/overnight, engine/ibkr)
+- **The rule is the strategy**: buy at the close, sell at the open, nothing else. Rules and costs live in `engine/overnight/logic.js`, shared with `scripts/overnight_backtest.js`; change them there, re-run, and update `research.js` and `docs/OVERNIGHT.md`.
+- **Owner's limits**: leverage ≤ 2x (`LEV_MAX`), one MNQ contract (`MAX_CONTRACTS`), a cap of ≤ $6,000 on the loss from a 10% gap (`CAP_MAX_USD`). Enforced in `clampCfg`, `liveContracts` and `livegate.guardOrder`. Test: `test/overnight.test.js`.
+- **Paper fills are real prints** (Alpaca SIP minute bars once 20 min old). A night the app missed is never back-filled; missing data drops the hold, never guesses.
+- **Live**: each night's buy needs the user's approval (native confirm in main.js); the sell at the open is automatic and sells at most what the desk bought AND IBKR shows held. Orders are sent once with a cOID; unknown outcomes are resolved by cOID (`resolveUnknown`), never re-sent. The proposal is judged against its own close, not "the next close". Test: `test/overnight.test.js`.
+- **IBKR gateway is loopback only** (`127.0.0.1`); certificate checks are relaxed only for that request. Validation refuses any account that is not an IBKR paper account (`DU…`). Test: `test/ibkr-gateway.test.js`.
 
 ## Headless server (server/headless.js)
 - **Paper only**: the runner refuses money-moving keys (`REFUSED`: solWallet, hlAgentKey, hlAgentKeyTestnet) and the secrets file must be mode 600. Never add a live-approval path to it. Test: `test/headless.test.js`.

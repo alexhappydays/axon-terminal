@@ -57,6 +57,7 @@ const CHANNELS = Object.freeze([
   'stocks:search', 'stocks:providers', 'company:profile', 'company:filings', 'company:financials',
   'meme:status', 'meme:config', 'meme:approve', 'meme:flatten', 'meme:selftest',
   'newstrade:status', 'newstrade:config', 'newstrade:approve', 'hl:validate', 'hl:status',
+  'overnight:status', 'overnight:config', 'overnight:approve', 'ibkr:status', 'ibkr:validate',
   'swing:status', 'swing:config', 'swing:scan', 'swing:approve', 'swing:flatten', 'swing:reset', 'swing:t212',
   'open:external', 'win',
 ]);
@@ -300,6 +301,28 @@ const VALIDATORS = {
   },
   'liq:watch': (a) => { if (a == null) return null; a = obj(a, 'liq:watch'); return a.key == null ? { key: null } : clean({ key: mkey(a.key), res: a.res == null ? undefined : str(a.res, 'res', { max: 6, re: /^(fine|coarse)$/ }) }); },
   'liq:heatmap': (a) => { a = obj(a, 'liq:heatmap'); return clean({ key: mkey(a.key), since: optNum(a.since, 'since', { min: 0, int: true }) }); },
+  'overnight:status': (a) => none(a, 'overnight:status'),
+  'overnight:approve': (a) => { a = obj(a, 'overnight:approve'); if (typeof a.approve !== 'boolean') fail('approve must be true or false'); return { id: str(a.id, 'id', { max: 64, re: /^[0-9a-f-]{36}$/ }), approve: a.approve }; },
+  'ibkr:status': (a) => none(a, 'ibkr:status'),
+  'ibkr:validate': (a) => none(a, 'ibkr:validate'),
+  'overnight:config': (a) => {
+    a = obj(a, 'overnight:config');
+    for (const k of Object.keys(a)) if (!['enabled', 'paused', 'mode', 'strategy'].includes(k)) fail(`overnight:config: unknown key ${k.slice(0, 30)}`);
+    const out = {};
+    if (a.mode != null) out.mode = oneOf(a.mode, 'mode', ['paper', 'live']);
+    for (const k of ['enabled', 'paused']) if (a[k] != null) { if (typeof a[k] !== 'boolean') fail(`${k} must be true or false`); out[k] = a[k]; }
+    if (a.strategy != null) {
+      const s = obj(a.strategy, 'strategy'); out.strategy = {};
+      const RANGE = { lev: [0.25, 2], rateApr: [0, 15], capUsd: [0, 6000], approvalLeadMin: [5, 360], entryLeadSec: [5, 120], exitDelaySec: [0, 120], ibkrPort: [1024, 65535] };
+      for (const [k, v] of Object.entries(s)) {
+        if (k === 'venue') { out.strategy.venue = oneOf(v, 'venue', ['mnq', 'qqq', 'spreadbet', 'xyz100']); continue; }
+        if (!RANGE[k]) fail(`strategy: unknown key ${k.slice(0, 30)}`);
+        if (k === 'capUsd' && (v === null || v === '')) { out.strategy.capUsd = null; continue; }
+        out.strategy[k] = num(v, `strategy.${k}`, { min: RANGE[k][0], max: RANGE[k][1] });
+      }
+    }
+    return out;
+  },
   'newstrade:status': (a) => none(a, 'newstrade:status'),
   'newstrade:approve': (a) => { a = obj(a, 'newstrade:approve'); if (typeof a.approve !== 'boolean') fail('approve must be true or false'); return { id: str(a.id, 'id', { max: 64, re: /^[0-9a-f-]{36}$/ }), approve: a.approve }; },
   'hl:validate': (a) => none(a, 'hl:validate'),
@@ -461,7 +484,7 @@ function invokeTimeoutMs(ch) {
   if (ch === 'backtest' || ch === 'model:train' || ch === 'evolve:run') return 3 * 3600e3;
   if (ch === 'ask') return 10 * 60e3;
   if (ch === 'chart:history' || ch === 'funding:history' || ch === 'perf:query' || ch === 'memory:search' || ch === 'research:result') return 120e3;
-  if (ch === 'state:get' || ch === 'exec:flatten' || ch === 'risk:kill' || ch === 'meme:approve' || ch === 'meme:selftest' || ch === 'newstrade:approve' || ch === 'hl:validate') return 90e3;
+  if (ch === 'state:get' || ch === 'exec:flatten' || ch === 'risk:kill' || ch === 'meme:approve' || ch === 'meme:selftest' || ch === 'newstrade:approve' || ch === 'hl:validate' || ch === 'overnight:approve' || ch === 'ibkr:validate' || ch === 'ibkr:status') return 90e3;
   if (ch === 'meme:flatten') return 180e3;
   return 45e3;
 }
@@ -917,6 +940,13 @@ function runApp({ app, BrowserWindow, ipcMain, shell, safeStorage, Tray, Menu, N
     if (ch === 'swing:reset' && !(await confirmDestructive(`reset the ${arg.book.toUpperCase()} swing book`, { button: 'Reset this book', message: `Reset the ${arg.book.toUpperCase()} stock swing book?`, detail: 'Its paper positions, orders and trade history are deleted and it restarts from its configured capital. The other book is not touched. This cannot be undone.' }))) return { ok: false, reason: 'cancelled: not confirmed in the AXIOM confirmation dialog' };
     if (ch === 'meme:config' && (arg.env === 'live' || arg.liveAuthorized === true) && !(await confirmLive(arg.env === 'live' ? 'switch the memecoin desk to LIVE trading' : 'authorize live memecoin trading', arg.env === 'live' ? 'Entries still need your approval one by one; exits run automatically. Real SOL from your hot wallet is at risk.' : 'This alone sends no order. Live still needs the paper track record, a cap, a funded wallet and the swap self-test.'))) return { ok: false, reason: 'cancelled: not confirmed in the AXIOM confirmation dialog' };
     if (ch === 'newstrade:config' && arg.mode === 'live' && !(await confirmLive('switch the news trader to LIVE (Hyperliquid mainnet)', 'Each live trade still needs your approval in a dialog like this one. Live only unlocks once the paper record, cap, funded account, your authorization and the testnet validation all pass. Hyperliquid is on the FCA warning list: no FSCS or Ombudsman protection. Hyperliquid\'s own terms bar US persons and some other jurisdictions; you confirm you are allowed to use it where you live.'))) return { ok: false, reason: 'cancelled: not confirmed in the AXIOM confirmation dialog' };
+    if (ch === 'overnight:config' && arg.mode === 'live' && !(await confirmLive('switch the overnight Nasdaq desk to LIVE (IBKR micro futures)', 'Nothing is sent by this switch. Each night\'s buy still needs your approval in a dialog like this one; the sell at the open is automatic. Live unlocks only when the paper record, your cap, a funded IBKR account, your authorization and the IBKR paper-account validation all pass (on an IBKR paper account the record and funds checks are waived: simulated money). Futures are leveraged: a 10% overnight gap on one MNQ contract loses about $5,000.'))) return { ok: false, reason: 'cancelled: not confirmed in the AXIOM confirmation dialog' };
+    if (ch === 'overnight:approve' && arg.approve === true) {
+      let pr = null;
+      try { const st = await engineInvoke('overnight:status'); pr = st && st.live && st.live.proposal && st.live.proposal.id === arg.id ? st.live.proposal : null; } catch { /* refused below */ }
+      if (!pr) return { ok: false, reason: 'proposal not found or expired' };
+      if (!(await confirmLive(`${pr.paperAccount ? 'IBKR PAPER' : 'LIVE'}: BUY ${Number(pr.qty)} MNQ at tonight's close`, `Account ${String(pr.account).slice(0, 20)}${pr.paperAccount ? ' (paper, simulated money)' : ' (REAL MONEY)'}. About $${pr.notional} of Nasdaq-100 exposure (${pr.lev}x), contract ${String(pr.expiry).slice(0, 8)}. A 10% overnight gap would lose about $${pr.stress}. The buy goes in seconds before the close; the sell goes in automatically at the ${String(pr.nextDate).slice(0, 10)} open. Keep the IBKR gateway logged in until then.`))) return { ok: false, reason: 'cancelled: not confirmed in the AXIOM confirmation dialog' };
+    }
     if (ch === 'newstrade:approve' && arg.approve === true) {
       let pr = null;
       try { const st = await engineInvoke('newstrade:status'); pr = st && st.live && Array.isArray(st.live.proposals) ? st.live.proposals.find((p) => p.id === arg.id) : null; } catch { /* refused below */ }

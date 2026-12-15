@@ -3,8 +3,9 @@
 // limited to a hard dollar cap, one position at a time and a person approving each trade.
 //
 // This module decides and explains; it cannot trade. It holds no key, signs nothing and talks to no
-// exchange. The order-sending adapter (engine/hl/live.js) reports `ready` only after an end-to-end
-// validation on Hyperliquid TESTNET (check 'adapter').
+// exchange. Each order-sending adapter reports `ready` only after an end-to-end validation on a test
+// venue (check 'adapter'): engine/hl/live.js on Hyperliquid TESTNET, engine/ibkr/gateway.js on an IBKR
+// paper account. The overnight desk passes its own, owner-chosen cap ceiling (capMaxUsd).
 // Pure functions; tested.
 
 const CAP_MAX_USD = 500;          // the hard dollar cap can be set lower, never higher, in this stage
@@ -18,7 +19,7 @@ const usd = (v) => `$${Number(v).toLocaleString('en-US', { maximumFractionDigits
  * settings: { liveCapUsd, liveAuthorized }
  * adapter:  { ready: boolean, detail?: string } — the order-sending adapter's own self-report
  */
-function readiness({ track = null, account = null, settings = {}, adapter = null } = {}) {
+function readiness({ track = null, account = null, settings = {}, adapter = null } = {}, { capMaxUsd = CAP_MAX_USD } = {}) {
   const checks = [];
   const add = (id, label, ok, detail) => checks.push({ id, label, ok: !!ok, detail });
 
@@ -37,9 +38,9 @@ function readiness({ track = null, account = null, settings = {}, adapter = null
         : `the exchange account could not be read: ${account.error || 'no balance returned'}`);
 
   const cap = Number(settings.liveCapUsd);
-  const capOk = Number.isFinite(cap) && cap > 0 && cap <= CAP_MAX_USD;
+  const capOk = Number.isFinite(cap) && cap > 0 && cap <= capMaxUsd;
   add('cap', 'A hard dollar cap is set', capOk,
-    capOk ? `at most ${usd(cap)} at risk in live positions, one position at a time` : `no hard dollar cap is set (Settings; up to ${usd(CAP_MAX_USD)} in this stage)`);
+    capOk ? `at most ${usd(cap)} at risk in live positions, one position at a time` : `no hard dollar cap is set (up to ${usd(capMaxUsd)} in this stage)`);
 
   const funded = acctOk && capOk && account.perps.accountValue >= cap;
   add('funds', 'The account holds at least the cap', funded,
@@ -57,7 +58,7 @@ function readiness({ track = null, account = null, settings = {}, adapter = null
   const blockers = checks.filter((c) => !c.ok).map((c) => c.detail);
   return {
     available: blockers.length === 0, blockers, checks,
-    limits: { ...LIMITS, capUsd: capOk ? cap : null },
+    limits: { ...LIMITS, capMaxUsd, capUsd: capOk ? cap : null },
     strategies: passing.map((r) => r.id),
   };
 }
@@ -65,7 +66,7 @@ function readiness({ track = null, account = null, settings = {}, adapter = null
 /**
  * Per-order guard for a live order. Every live order must pass this in addition to the normal risk
  * engine. ctx: { ready: readiness() result, livePositions: number, liveOrders: number, approved: boolean }
- * order: { strategyId, notionalUsd, marginUsd, riskUsd }
+ * order: { strategyId, notionalUsd, marginUsd, riskUsd, riskLabel? }
  */
 function guardOrder(order, ctx = {}) {
   const fail = (reason) => ({ ok: false, reason });
@@ -78,7 +79,7 @@ function guardOrder(order, ctx = {}) {
   const margin = n(order.marginUsd), risk = n(order.riskUsd);
   if (margin == null || risk == null) return fail('order has no margin or risk figure');
   if (margin > cap + 1e-9) return fail(`margin ${usd(margin)} is above the hard cap of ${usd(cap)}`);
-  if (risk > cap + 1e-9) return fail(`loss at the stop ${usd(risk)} is above the hard cap of ${usd(cap)}`);
+  if (risk > cap + 1e-9) return fail(`${order.riskLabel || 'loss at the stop'} ${usd(risk)} is above the hard cap of ${usd(cap)}`);
   if ((ctx.livePositions || 0) + (ctx.liveOrders || 0) >= LIMITS.maxPositions) return fail('a live position or order is already open (one at a time)');
   if (ctx.approved !== true) return fail('this trade has not been approved by you');
   return { ok: true, reason: '' };

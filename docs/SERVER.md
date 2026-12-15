@@ -8,8 +8,8 @@ as it is: it has its own data and its own paper books.
 
 | Runs | Doesn't run |
 |---|---|
-| Market data and the AI agents | **Live trading.** Live entries need your approval in a pop-up on your own computer. The server refuses to load any key that can move money (Solana hot wallet, Hyperliquid API wallets), so it cannot build a live order. |
-| News trader, paper | The desktop window |
+| Market data and the AI agents | **Live trading.** Live entries need your approval in a pop-up on your own computer. The server refuses to load any key that can move money (Solana hot wallet, Hyperliquid API wallets), so it cannot build a live order. NT's IBKR live mode is switched off on the server. |
+| NT · Overnight Nasdaq, paper (needs `alpacaKey` and `alpacaSecret` in secrets.env for its QQQ fills) | The desktop window |
 | Memecoin desk, paper (started automatically) | |
 | Stock swing desk, paper | |
 | Alerts to **Telegram or Discord**: this is how you see trades on your phone | |
@@ -69,8 +69,8 @@ cd ~ && bash setup.sh https://github.com/alexhappydays/axon-terminal solana-meme
 
 ## Both running at once
 
-That's fine. The server and the desktop keep separate paper books. Both call Claude for the news trader,
-so the Claude API cost roughly doubles while both run.
+That's fine. The server and the desktop keep separate paper books. The overnight desk makes no Claude calls,
+so running both costs nothing extra.
 
 If you only want the server, close the desktop app, or switch its desks off (STOP in MEMECOINS, OFF in
-NEWS TRADER).
+NT).

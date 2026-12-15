@@ -18,6 +18,7 @@ Not legal, tax or investment advice. These are the points found in an audit on 2
 - **Exchanges.**
   - **Hyperliquid:** on the FCA's warning list of unauthorised firms, so no FSCS or Financial Ombudsman protection. Its own terms bar some jurisdictions; check yours. UK-authorised firms may not sell crypto derivatives to retail clients; you would be trading on an overseas venue at your own risk.
   - **Trading 212:** this app uses Trading 212's official API, read-only.
+  - **Interactive Brokers (NT live):** FCA-authorised in the UK (IBKR UK). Futures are leveraged and can lose more than the margin posted. The app talks only to IBKR's own Client Portal Gateway on your computer; your IBKR login never passes through AXIOM.
   - **Solana and Jupiter:** on-chain trading has no investor protection.
 - **Data providers.** These are free tiers for personal use. Keep their credits visible and their rate limits respected; the app does both.
   - DexScreener, GeckoTerminal (CoinGecko), Jupiter and CryptoPanic.
@@ -26,7 +27,7 @@ Not legal, tax or investment advice. These are the points found in an audit on 2
   - Alpaca: free IEX and delayed SIP data.
 - **Do not broadcast signals.** Telegram and Discord alerts are meant for you alone. Sending trade calls to other people can be a regulated financial promotion in the UK.
 - **Tax.** UK disposals of crypto and shares are taxable. The app's journal and trade logs help with records, but HMRC reporting is yours.
-- **Testnet orders.** The Hyperliquid validation places an order that cannot fill, and only on TESTNET. The app never places orders it does not intend to execute on a real market.
+- **Test orders.** The Hyperliquid validation places an order that cannot fill, and only on TESTNET. The IBKR validation places a resting order 15% under the market, and only on an IBKR PAPER account. The app never places orders it does not intend to execute on a real market.
 
 
 AXIOM is a desktop market-intelligence and research terminal for crypto and US stocks, with AI agents that research the market and trade **on paper**.
@@ -34,6 +35,8 @@ AXIOM is a desktop market-intelligence and research terminal for crypto and US s
 > **Paper trading by default. Not financial advice.**
 > Every perps, stock and agent order is simulated inside the app and never sent to an exchange or broker.
 > The one exception is the **Solana memecoin desk** (MEMECOINS view), which can send real swaps through Jupiter only after its live gate opens: a 100+ trade paper track record, a dedicated hot wallet, a hard cap of at most 1 SOL, your explicit authorization, a passing self-test, and a native confirmation from you on **every** entry. It starts in paper mode and stays there unless you do all of that. See [`docs/SOLANA_MEMECOIN.md`](docs/SOLANA_MEMECOIN.md).
+>
+> **NT · Overnight Nasdaq** (command `NT`) buys the Nasdaq-100 at the US close and sells at the next open. It trades a paper book from real QQQ prints. Optionally it trades live on IBKR micro futures (MNQ), but only behind its own gate (paper record, cap of at most $6,000 on a 10% gap, one contract, 2x at most, validation on an IBKR paper account) and with your approval of every night's buy in a native dialog. The 17-year backtest and the costs per venue are in [`docs/OVERNIGHT.md`](docs/OVERNIGHT.md).
 >
 > The **stock bot** (command `SWING`) runs two paper swing books on US stocks (large caps and ETFs; smaller names) with separate limits. It is paper only, and Trading 212 is connected read-only. Its backtest found no edge after Trading 212's FX fee, so the paper record decides what happens next. See [`docs/STOCK_SWING.md`](docs/STOCK_SWING.md).
 > Simulated results are not real results, and past or simulated performance says nothing about the future. You alone are responsible for any decision you make.
