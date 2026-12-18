@@ -451,3 +451,18 @@ div.ovn-spark { height: auto; padding: 10px 8px; font: 10.5px var(--v-mono); }
 .ovn-bt-head small { font: 10px var(--v-mono); color: var(--v-mut); }
 .ovn-tl-now.at-start::before { left: 0; transform: none; } .ovn-tl-now.at-end::before { left: auto; right: 0; transform: none; }
 .ovn-up { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; font: 10.5px var(--v-mono); }
+
+/* ---------- TREND ---------- */
+.tr-grid { grid-template-columns: minmax(520px, 1fr) minmax(520px, 1fr); grid-template-rows: auto auto auto minmax(0, 1fr);
+  grid-template-areas: "st st" "maj mem" "res set" "log log"; }
+.tr-stats { grid-area: st; } .tr-majors { grid-area: maj; } .tr-memes { grid-area: mem; } .tr-res { grid-area: res; } .tr-set { grid-area: set; } .tr-log { grid-area: log; }
+.tr-score { position: relative; display: inline-block; width: 70px; height: 8px; background: color-mix(in srgb, var(--v-line2) 50%, transparent); vertical-align: middle; }
+.tr-score::after { content: ''; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: var(--v-mut); }
+.tr-score i { position: absolute; top: 0; bottom: 0; }
+.tr-score i.up { background: var(--v-up); } .tr-score i.dn { background: var(--v-dn); }
+.tr-votes { display: inline-flex; gap: 3px; }
+.tr-votes i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+.tr-votes i:nth-child(3) { margin-right: 4px; }
+.tr-votes i.up { background: var(--v-up); } .tr-votes i.dn { background: var(--v-dn); } .tr-votes i.flat { background: var(--v-line2); }
+.tr-setblock + .tr-setblock { border-top: 1px solid var(--v-line); }
+.tr-setblock .mm-params input[type=checkbox] { justify-self: start; }

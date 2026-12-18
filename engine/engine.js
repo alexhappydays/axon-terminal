@@ -56,7 +56,7 @@ const ALERT_KINDS = ['desktop', 'trade', 'stop', 'news', 'risk', 'whale', 'brief
 // Events main also needs (tray, power settings, notifications, crash reporting).
 const MAIN_TYPES = new Set(['settings', 'alert', 'risk', 'brain', 'boot']);
 // Coalescing windows (ms) for pushes that can arrive in bursts; the latest payload wins.
-const COALESCE = { meme: 500, swing: 500, newstrade: 500, overnight: 500, risk: 250, orders: 250, execStats: 1000, research: 500, onchain: 1000, universe: 5000, settings: 100, agents: 0, portfolio: 0 };
+const COALESCE = { meme: 500, swing: 500, newstrade: 500, overnight: 500, trend: 500, risk: 250, orders: 250, execStats: 1000, research: 500, onchain: 1000, universe: 5000, settings: 100, agents: 0, portfolio: 0 };
 
 // The nine agents (contract). Used for modules that fail to load: the slot is shown disabled with
 // the load error, so the AI Command Center never claims an agent that is not running.
@@ -423,7 +423,9 @@ class Engine extends EventEmitter {
 
     // --- risk infrastructure
     this.boot('risk', 'pending', 'control plane + risk engine');
-    this.control = new Control({ store: this.store, audit: this.audit, log: log('control') });
+    // haltOnUncleanShutdown: false. This plane gates the paper books only (live is locked in execution);
+    // each live desk (memecoins, overnight, news) has its own gate and per-trade approval.
+    this.control = new Control({ store: this.store, audit: this.audit, log: log('control'), haltOnUncleanShutdown: false });
     this.books = {};
     for (const [id, file] of BOOK_DEFS) this.books[id] = new Paper(this.store, this.settings.startEquity, file);
     this.quant = new QuantCache({ hub: this.hub, log: log('quant'), now: clock.serverNow });
@@ -498,6 +500,13 @@ class Engine extends EventEmitter {
       audit: (what, d) => { if (this.audit) this.audit.write('decision', { what, ...d }); }, emit: (type, d) => this.push(type, d),
       alert: (kind, title, body) => { if (this.alerts) this.alerts.send(kind, title, body); }, log: (lvl, msg) => this.log(lvl, msg), now: () => clock.serverNow(),
     });
+    // TREND desk (2026-12-18): daily trend following on Hyperliquid perps, majors and memecoin sleeves.
+    // Paper only; the strategy with the best out-of-sample evidence (docs/TREND.md).
+    this.trend = new (require('./trend/desk').TrendDesk)({
+      store: this.store, hub: this.hub, killed: () => !!this.control.killed,
+      audit: (what, d) => { if (this.audit) this.audit.write('decision', { what, ...d }); }, emit: (type, d) => this.push(type, d),
+      alert: (kind, title, body) => { if (this.alerts) this.alerts.send(kind, title, body); }, log: (lvl, msg) => this.log(lvl, msg), now: () => clock.serverNow(),
+    });
     this.account = new Account({ getAddress: () => this.settings.hlAddress, log: log('account') });
     this.whales = new Whales({ dir: this.dataDir, log: log('whales'), getCustomAddrs: () => this.settings.whaleAddrs });
     this.calendar = new Calendar({ dir: this.dataDir, log: log('calendar') });
@@ -539,6 +548,7 @@ class Engine extends EventEmitter {
     try { this.swing.start(); } catch (e) { this.log('warn', `swing: ${e.message}`); }
     // The headline news trader is retired (owner's choice, 2026-12-15): its code and records are kept, it is not started.
     try { this.overnight.start(); } catch (e) { this.log('warn', `overnight desk: ${e.message}`); }
+    try { this.trend.start(); } catch (e) { this.log('warn', `trend desk: ${e.message}`); }
     try { await this.hub.start(); } catch (e) { this.boot('market-data', 'fail', `market hub failed to start: ${e.message}`); }
     if (this.stopped) return;   // quit arrived during boot: start nothing more
     this.push('universe', this.hub.universe());
@@ -1538,6 +1548,7 @@ class Engine extends EventEmitter {
     step('swing', () => this.swing.stop());
     step('newstrade', () => this.newstrade && this.newstrade.stop());
     step('overnight', () => this.overnight && this.overnight.stop());
+    step('trend', () => this.trend && this.trend.stop());
     step('hub', () => this.hub.stop());
     step('clock', () => clock.stop());
     step('books', () => { for (const b of Object.values(this.books)) b.flush(); });

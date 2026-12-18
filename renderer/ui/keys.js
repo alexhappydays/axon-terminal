@@ -126,6 +126,7 @@ export const COMMANDS = [
   { code: 'BOT', desc: 'Stock bot (US swing, paper)', run: () => nav('swing') },
   { code: 'NT', desc: 'Overnight Nasdaq: buy the close, sell the open (paper; live on IBKR micro futures)', run: () => nav('overnight') },
   { code: 'NIGHT', desc: 'Overnight Nasdaq trader', run: () => nav('overnight') },
+  { code: 'TREND', desc: 'Crypto trend desk: daily trend following on Hyperliquid perps, majors and memecoins (paper)', run: () => nav('trend') },
   { code: 'REST', desc: 'Rest screen: calm full-window scene; everything keeps running (F9, Esc to return)', run: () => nav('rest') },
   { code: 'ZEN', desc: 'Rest screen', run: () => nav('rest') },
   { code: 'AI', desc: 'AI Command Center (agents)', run: () => nav('agents') },

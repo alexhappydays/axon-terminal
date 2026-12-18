@@ -26,6 +26,7 @@ const CHANNELS = Object.freeze([
   'meme:status', 'meme:config', 'meme:approve', 'meme:flatten', 'meme:selftest',
   'newstrade:status', 'newstrade:config', 'newstrade:approve', 'hl:validate', 'hl:status',
   'overnight:status', 'overnight:config', 'overnight:approve', 'ibkr:status', 'ibkr:validate',
+  'trend:status', 'trend:config',
   'swing:status', 'swing:config', 'swing:scan', 'swing:approve', 'swing:flatten', 'swing:reset', 'swing:t212',
   'open:external', 'win',
 ]);

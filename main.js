@@ -58,6 +58,7 @@ const CHANNELS = Object.freeze([
   'meme:status', 'meme:config', 'meme:approve', 'meme:flatten', 'meme:selftest',
   'newstrade:status', 'newstrade:config', 'newstrade:approve', 'hl:validate', 'hl:status',
   'overnight:status', 'overnight:config', 'overnight:approve', 'ibkr:status', 'ibkr:validate',
+  'trend:status', 'trend:config',
   'swing:status', 'swing:config', 'swing:scan', 'swing:approve', 'swing:flatten', 'swing:reset', 'swing:t212',
   'open:external', 'win',
 ]);
@@ -301,6 +302,22 @@ const VALIDATORS = {
   },
   'liq:watch': (a) => { if (a == null) return null; a = obj(a, 'liq:watch'); return a.key == null ? { key: null } : clean({ key: mkey(a.key), res: a.res == null ? undefined : str(a.res, 'res', { max: 6, re: /^(fine|coarse)$/ }) }); },
   'liq:heatmap': (a) => { a = obj(a, 'liq:heatmap'); return clean({ key: mkey(a.key), since: optNum(a.since, 'since', { min: 0, int: true }) }); },
+  'trend:status': (a) => none(a, 'trend:status'),
+  'trend:config': (a) => {
+    a = obj(a, 'trend:config');
+    const out = {};
+    const RANGE = { volTarget: [0.1, 1.5], maxGross: [0.25, 3], minTradeFrac: [0, 0.5] };
+    for (const [id, v] of Object.entries(a)) {
+      if (id !== 'majors' && id !== 'memes') fail(`trend:config: unknown sleeve ${id.slice(0, 20)}`);
+      const x = obj(v, id); out[id] = {};
+      for (const [k, val] of Object.entries(x)) {
+        if (k === 'enabled' || k === 'longShort') { if (typeof val !== 'boolean') fail(`${k} must be true or false`); out[id][k] = val; continue; }
+        if (!RANGE[k]) fail(`trend:config: unknown setting ${k.slice(0, 30)}`);
+        out[id][k] = num(val, `${id}.${k}`, { min: RANGE[k][0], max: RANGE[k][1] });
+      }
+    }
+    return out;
+  },
   'overnight:status': (a) => none(a, 'overnight:status'),
   'overnight:approve': (a) => { a = obj(a, 'overnight:approve'); if (typeof a.approve !== 'boolean') fail('approve must be true or false'); return { id: str(a.id, 'id', { max: 64, re: /^[0-9a-f-]{36}$/ }), approve: a.approve }; },
   'ibkr:status': (a) => none(a, 'ibkr:status'),

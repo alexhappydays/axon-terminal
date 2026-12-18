@@ -36,6 +36,14 @@ Lessons from bugs already found in this codebase. Each has a regression test.
 - **Live**: each night's buy needs the user's approval (native confirm in main.js); the sell at the open is automatic and sells at most what the desk bought AND IBKR shows held. Orders are sent once with a cOID; unknown outcomes are resolved by cOID (`resolveUnknown`), never re-sent. The proposal is judged against its own close, not "the next close". Test: `test/overnight.test.js`.
 - **IBKR gateway is loopback only** (`127.0.0.1`); certificate checks are relaxed only for that request. Validation refuses any account that is not an IBKR paper account (`DU…`). Test: `test/ibkr-gateway.test.js`.
 
+## TREND desk (engine/trend)
+- **Rules live in `engine/trend/logic.js`**, shared with `scripts/trend_backtest.js`; change them there, re-run, and update `research.js` and `docs/TREND.md`. Signals use CLOSED daily candles only.
+- **A data problem never trades**: a coin whose history fails, is empty or ends before yesterday is left as it is; only a coin that is too young (no signal) or delisted goes to 0. Equity marks a held coin at its last mid when the live one is missing. Test: `test/trend.test.js` (review fixes).
+- Gross exposure ≤ 3x (`LEV_MAX`), whatever settings say. Paper only until a live path is added behind the gate.
+
+## Control plane
+- The engine's control plane gates paper books only, so it is built with `haltOnUncleanShutdown: false` (a closed laptop froze every paper book for 11 days). Live desks keep their own gates. Test: `test/trend.test.js` (control).
+
 ## Headless server (server/headless.js)
 - **Paper only**: the runner refuses money-moving keys (`REFUSED`: solWallet, hlAgentKey, hlAgentKeyTestnet) and the secrets file must be mode 600. Never add a live-approval path to it. Test: `test/headless.test.js`.
 - The engine must stay Electron-free (no `require('electron')` under engine/); the server installs production dependencies only.

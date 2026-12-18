@@ -172,6 +172,16 @@ function createHandlers(engine) {
     'hl:status': () => { const v = E.store.load('hl-validation', null); return { account: E.settings.hlAddress || null, mainnetKey: !!E.secretsMap.hlAgentKey, testnetKey: !!E.secretsMap.hlAgentKeyTestnet, agentMainnet: E.hlLive.agentAddress('mainnet'), agentTestnet: E.hlLive.agentAddress('testnet'), validation: v, readiness: E.liveReadiness() }; },
     'newstrade:config': (a) => { obj('newstrade:config', a); return E.newstrade.configure(a, 'user'); },
     // NT: overnight Nasdaq desk (engine/overnight/trader.js). main.js asked for native confirmation on live actions.
+    'trend:status': () => E.trend.status(),
+    'trend:config': (a) => {
+      obj('trend:config', a);
+      for (const [k, v] of Object.entries(a)) {
+        if (k !== 'majors' && k !== 'memes') bad('trend:config', `unknown sleeve ${k.slice(0, 20)}`);
+        obj('trend:config', v);
+        for (const f of Object.keys(v)) if (!['enabled', 'longShort', 'volTarget', 'maxGross', 'minTradeFrac'].includes(f)) bad('trend:config', `unknown setting ${f.slice(0, 30)}`);
+      }
+      return E.trend.configure(a, 'user');
+    },
     'overnight:status': () => E.overnight.status(),
     'overnight:config': (a) => {
       obj('overnight:config', a);

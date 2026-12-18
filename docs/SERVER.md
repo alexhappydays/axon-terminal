@@ -10,6 +10,7 @@ as it is: it has its own data and its own paper books.
 |---|---|
 | Market data and the AI agents | **Live trading.** Live entries need your approval in a pop-up on your own computer. The server refuses to load any key that can move money (Solana hot wallet, Hyperliquid API wallets), so it cannot build a live order. NT's IBKR live mode is switched off on the server. |
 | NT · Overnight Nasdaq, paper (needs `alpacaKey` and `alpacaSecret` in secrets.env for its QQQ fills) | The desktop window |
+| TREND desk, paper (started automatically) | |
 | Memecoin desk, paper (started automatically) | |
 | Stock swing desk, paper | |
 | Alerts to **Telegram or Discord**: this is how you see trades on your phone | |
