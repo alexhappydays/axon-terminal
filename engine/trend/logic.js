@@ -32,7 +32,9 @@ const COSTS = Object.freeze({ tradeFrac: 0.00065, fundLongApr: 0.10, fundShortAp
 
 const DEFAULTS = Object.freeze({
   majors: { enabled: true, longShort: true, volTarget: 0.6, maxGross: 2, minTradeFrac: 0.1, startCash: 10000 },
-  memes: { enabled: true, longShort: false, volTarget: 0.6, maxGross: 2, minTradeFrac: 0.1, startCash: 10000 },
+  // Memes: long/short at 1x gross (2026-12-19, Hyperliquid history run by the owner): after Jul 2025 long-only
+  // lost 18.7%/yr, long/short made 5.9%/yr. Weak evidence, so half the majors' leverage (shorts can squeeze).
+  memes: { enabled: true, longShort: true, volTarget: 0.6, maxGross: 1, minTradeFrac: 0.1, startCash: 10000 },
 });
 
 const num = (v, d) => (Number.isFinite(Number(v)) ? Number(v) : d);

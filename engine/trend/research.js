@@ -21,6 +21,14 @@ module.exports = Object.freeze({
       ['2x fees, longs pay 30%, shorts PAY 10%', 9.4, -57.3],
     ],
   },
+  // Owner's run of scripts/trend_backtest.js on Hyperliquid daily history (2026-12-19), split 2025-07-01, 2x gross.
+  // Before 2023 only DOGE has data, so the early years are mostly DOGE.
+  memes: {
+    longOnly: { before: { cagr: 79.0, sharpe: 1.3, maxDD: -44.7 }, after: { cagr: -18.7, sharpe: -0.77, maxDD: -42.7 } },
+    longShort: { before: { cagr: 53.0, sharpe: 1.0, maxDD: -55.1 }, after: { cagr: 5.9, sharpe: 0.35, maxDD: -30.3 } },
+    buyHold: { before: { cagr: 203.4, sharpe: 1.12, maxDD: -95.6 }, after: { cagr: -67.8, sharpe: -0.77, maxDD: -90.4 } },
+    choice: 'long/short at 1x gross: the only variant positive after the split, and only weakly (Sharpe 0.35)',
+  },
   memecoinScalperRecord: { trades: 44, avgPct: -13.0, wins: 17, totalLosses: 3, note: 'your MEME desk paper record, 7-18 Dec 2026' },
   caveats: [
     'The 2015-2021 numbers come from an era that will not repeat; judge it by 2022-2026.',

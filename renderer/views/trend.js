@@ -76,7 +76,7 @@ function mount(root) {
     });
     return h('div.tr-setblock', h('div.nt-sub', id === 'majors' ? 'Majors' : 'Memecoins'), h('div.mm-params', h('label', h('span', 'Trading'), on, h('span.dim', 'on')), h('label', h('span', 'Short when trend is down'), ls, h('span.dim', '')), ...fields));
   });
-  set.body.append(...blocks, h('div.mm-foot.dim', 'Gross exposure is capped at 3x whatever is typed. Defaults are the tested settings: majors long/short, memecoins long only, 60% volatility target, 2x gross.'));
+  set.body.append(...blocks, h('div.mm-foot.dim', 'Gross exposure is capped at 3x whatever is typed. Defaults are the tested settings: majors long/short at 2x gross, memecoins long/short at 1x gross (weaker evidence), 60% volatility target.'));
   V.els = { note, stats: stats.firstChild, sleeves, res, set, log, inputs };
 }
 
@@ -159,6 +159,8 @@ function render() {
         row('Majors 2022-2026', R.majors.outOfSample, 'out-of-sample'),
         row('Buy & hold BTC/ETH/SOL 2022-2026', R.majors.buyHold.outOfSample, 'benchmark'),
         row('Majors on Hyperliquid history', hl('majors'), since('majors')),
+        row('Memecoins long/short, Jul 2025-Dec 2026', R.memes && R.memes.longShort.after, 'out-of-sample (2x)'),
+        row('Memecoins long-only, same period', R.memes && R.memes.longOnly.after, 'rejected'),
         row('Memecoins on Hyperliquid history', hl('memes'), since('memes')),
         row('Buy & hold the same memecoins', hlHold('memes'), 'benchmark'))),
     h('div.mm-foot.dim', `Your memecoin scalper (MEME desk) paper record: ${R.memecoinScalperRecord.trades} trades, average ${R.memecoinScalperRecord.avgPct}% each, ${R.memecoinScalperRecord.totalLosses} total losses. Cost stress on the majors: ${R.majors.stress.map(([k, c, d]) => `${k}: ${pct(c, 1)}/yr, ${d}% DD`).join('; ')}. ${R.caveats.join(' ')}`));

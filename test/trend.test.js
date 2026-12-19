@@ -49,7 +49,7 @@ test('recorded research matches the backtest script on the stored settings', () 
   const R = require('../engine/trend/research');
   assert.equal(R.majors.cfg, 'long/short · vol target 60% · gross <= 2x · skip changes < 10%');
   assert.deepEqual({ ...L.DEFAULTS.majors }, { enabled: true, longShort: true, volTarget: 0.6, maxGross: 2, minTradeFrac: 0.1, startCash: 10000 });
-  assert.equal(L.DEFAULTS.memes.longShort, false);
+  assert.equal(L.DEFAULTS.memes.longShort, true); assert.equal(L.DEFAULTS.memes.maxGross, 1);
 });
 
 /* ------------------------------------------------------------------ desk */
@@ -75,7 +75,7 @@ function rig({ mids = { BTC: 100, ETH: 100, SOL: 100 }, days = 150, g = { BTC: 0
   return { d, store, calls, alerts, set: (t) => { now = t; }, get now() { return now; } };
 }
 
-test('desk: daily rebalance on closed candles builds long/short majors and long-only memes', async () => {
+test('desk: daily rebalance on closed candles builds long/short majors; memes too young here', async () => {
   const r = rig();
   await r.d.tick();
   const M = r.d.b.sleeves.majors;

@@ -46,12 +46,19 @@ For each coin, using closed UTC daily candles only:
 
 ## Memecoins
 
-- **Defaults:** long-only. Shorting memecoins risks squeezes and funding spikes.
-- **Evidence:** Hyperliquid's meme perps have only 1–2 years of history, and no longer free history could be
-  fetched for this review. The desk therefore re-runs the same backtest on Hyperliquid's own daily history
-  every day and shows it next to buy and hold. Coins with fewer than 101 days are skipped.
-- **Check it yourself:** `node scripts/trend_backtest.js --hyperliquid DOGE,kPEPE,kBONK,WIF,FARTCOIN,POPCAT,PENGU,TRUMP,SPX --long-only`
-  (needs internet access, e.g. on your own computer).
+Tested on Hyperliquid's own daily history with `scripts/trend_backtest.js --hyperliquid ... --split 2025-07-01`
+(run 2026-12-19, 2x gross). Before 2023 only DOGE has data.
+
+| Variant | Before Jul 2025 | **Jul 2025 to Dec 2026** |
+|---|---|---|
+| Long-only | +79%/yr, worst fall −45% | **−18.7%/yr**, worst fall −43% |
+| Long/short | +53%/yr, worst fall −55% | **+5.9%/yr**, Sharpe 0.35, worst fall −30% |
+| Buy & hold | +203%/yr, worst fall −96% | −67.8%/yr, worst fall −90% |
+
+- **Default: long/short at 1x gross**, half the majors' cap. It is the only variant that made money after the
+  split, and only weakly. Shorting memecoins risks squeezes.
+- **Treat this sleeve as the speculative one.** The majors sleeve has the stronger evidence.
+- **The app keeps checking:** it re-runs the test on Hyperliquid history every day.
 
 ### The old memecoin scalper (MEME desk)
 
