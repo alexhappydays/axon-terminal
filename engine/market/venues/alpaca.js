@@ -1,4 +1,4 @@
-// US stocks through Alpaca market data (venue id 'us', keys like 'us:AAPL'). Data only; AXON never sends
+// US stocks through Alpaca market data (venue id 'us', keys like 'us:AAPL'). Data only; AXIOM never sends
 // orders to Alpaca. Free plan: IEX exchange only for live data, one stream connection, 30 symbols.
 //
 // - Live: WebSocket v2/<feed>. Auth by message, then subscribe to trades, quotes and minute bars.

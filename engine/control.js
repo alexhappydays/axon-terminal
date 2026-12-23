@@ -106,6 +106,13 @@ class Control extends EventEmitter {
       }
     }
     this.unclean = !!(this.s.session && this.s.session.running);
+    // A plane that only gates simulated orders (the engine's paper books: live is locked there) does not
+    // halt on an unclean stop: a laptop closing mid-session would otherwise freeze every paper book until
+    // someone noticed the pause. A pause left by an earlier version for that reason alone is cleared.
+    if (!haltOnUncleanShutdown && this.s.pause.on && this.s.pause.by === 'system' && /did not shut down cleanly/.test(this.s.pause.reason || '')) {
+      this.s.pause = { on: false, reason: '', by: 'system', t };
+      this.write('incident', { what: 'unclean-pause-cleared', why: 'this control plane gates paper books only' });
+    }
     if (this.unclean && haltOnUncleanShutdown && !this.s.pause.on) {
       this.s.pause = { on: true, reason: 'previous session did not shut down cleanly; confirm to resume', by: 'system', t };
       this.write('incident', { what: 'unclean-shutdown', startedAt: this.s.session.startedAt });

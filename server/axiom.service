@@ -1,0 +1,29 @@
+# systemd unit for the AXIOM headless runner (paper only). Installed by server/setup.sh.
+# Logs: journalctl -u axiom -f      Restart: sudo systemctl restart axiom
+[Unit]
+Description=AXIOM headless trading engine (paper only)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=axiom
+WorkingDirectory=/opt/axiom/app
+ExecStart=/usr/bin/node /opt/axiom/app/server/headless.js --data /opt/axiom/data --secrets /opt/axiom/secrets.env --status-port 8787
+Restart=always
+RestartSec=10
+# Hardening: the engine needs only its data folder and the network.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/axiom/data
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryMax=3G
+
+[Install]
+WantedBy=multi-user.target

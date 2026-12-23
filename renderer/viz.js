@@ -1,4 +1,4 @@
-// Canvas visuals: the welcome sequence (AXON identity), the Neural Core and the terminal's
+// Canvas visuals: the welcome sequence (AXIOM identity), the Neural Core and the terminal's
 // sector market map.
 // Honesty rules: nothing here invents activity. The welcome animation is pure decoration and
 // claims no status; NeuralCore pulses only when pulse() is called by a real event, and every

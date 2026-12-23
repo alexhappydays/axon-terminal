@@ -1,4 +1,4 @@
-// AXON 2.0 equities foundation: security master identity rules, provider registry honesty, desk search /
+// AXIOM 2.0 equities foundation: security master identity rules, provider registry honesty, desk search /
 // context / screener, and the shell validators for the new channels (plus the stocks:cancel regex fix).
 'use strict';
 const test = require('node:test');

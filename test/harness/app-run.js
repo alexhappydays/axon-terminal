@@ -9,13 +9,13 @@
 //   --out     folder for PNGs and report.json (default: a new folder under the OS temp dir)
 //   --keep    keep the temp data folder (default: deleted after the run, leftovers reported)
 //   --engine  alternative engine entry (AXON_ENGINE_ENTRY; honoured only by an unpackaged run)
-//   --exe     run a packaged build (e.g. build/AXON Terminal-win32-x64/AXON Terminal.exe) instead
+//   --exe     run a packaged build (e.g. build/AXIOM Terminal-win32-x64/AXIOM Terminal.exe) instead
 //   --welcome run the loading screen / welcome sequence (default: skipped with AXON_SKIP_WELCOME)
 //   --strict  exit 1 when any renderer or main error was logged (default: only on a missing
 //             screenshot or a non-zero exit)
 //
 // Safety: every run uses AXON_DATA/AXON_USERDATA in a fresh temp folder (never the real
-// %APPDATA%\AXON Terminal), the window is off-screen (x -4000, showInactive), the app quits itself
+// %APPDATA%\AXIOM Terminal), the window is off-screen (x -4000, showInactive), the app quits itself
 // after the screenshot, and only the process tree this script started is ever killed.
 'use strict';
 const path = require('path');

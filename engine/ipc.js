@@ -164,6 +164,64 @@ function createHandlers(engine) {
     'databento:estimate': async () => { try { return { ok: true, quote: await E.databento.estimate() }; } catch (e) { return { ok: false, reason: e.message }; } },
     'databento:download': (a) => { try { return { ok: true, status: E.databento.download({ approvedUsd: a && a.approvedUsd }) }; } catch (e) { return { ok: false, reason: e.message }; } },
     'databento:cancel': () => E.databento.cancel(),
+    // MEMECOIN desk (engine/solana/desk.js). main.js validated the shapes and asked for native
+    // confirmation on live actions; the desk re-checks everything (person-only, clamps, live gate).
+    'newstrade:status': () => E.newstrade.status(),
+    'newstrade:approve': (a) => { obj('newstrade:approve', a); const id = str('newstrade:approve', a.id, 'id', { max: 64, re: /^[0-9a-f-]{36}$/ }); if (typeof a.approve !== 'boolean') bad('newstrade:approve', 'approve must be a boolean'); return E.newstrade.decideLive(id, a.approve, 'user'); },
+    'hl:validate': async () => { const r = await E.hlLive.validate(); if (r.ok) E.store.save('hl-validation', { ok: true, at: r.at, agent: r.agent, account: r.account, steps: r.steps }); E._live = null; return r; },
+    'hl:status': () => { const v = E.store.load('hl-validation', null); return { account: E.settings.hlAddress || null, mainnetKey: !!E.secretsMap.hlAgentKey, testnetKey: !!E.secretsMap.hlAgentKeyTestnet, agentMainnet: E.hlLive.agentAddress('mainnet'), agentTestnet: E.hlLive.agentAddress('testnet'), validation: v, readiness: E.liveReadiness() }; },
+    'newstrade:config': (a) => { obj('newstrade:config', a); return E.newstrade.configure(a, 'user'); },
+    // NT: overnight Nasdaq desk (engine/overnight/trader.js). main.js asked for native confirmation on live actions.
+    'trend:status': () => E.trend.status(),
+    'trend:config': (a) => {
+      obj('trend:config', a);
+      for (const [k, v] of Object.entries(a)) {
+        if (k !== 'majors' && k !== 'memes') bad('trend:config', `unknown sleeve ${k.slice(0, 20)}`);
+        obj('trend:config', v);
+        for (const f of Object.keys(v)) if (!['enabled', 'longShort', 'volTarget', 'maxGross', 'minTradeFrac'].includes(f)) bad('trend:config', `unknown setting ${f.slice(0, 30)}`);
+      }
+      return E.trend.configure(a, 'user');
+    },
+    'overnight:status': () => E.overnight.status(),
+    'overnight:config': (a) => {
+      obj('overnight:config', a);
+      for (const k of Object.keys(a)) if (!['enabled', 'paused', 'mode', 'strategy'].includes(k)) bad('overnight:config', `unknown key ${k.slice(0, 30)}`);
+      if (a.strategy != null) { obj('overnight:config', a.strategy); for (const k of Object.keys(a.strategy)) if (!['lev', 'venue', 'rateApr', 'capUsd', 'approvalLeadMin', 'entryLeadSec', 'exitDelaySec', 'ibkrPort'].includes(k)) bad('overnight:config', `unknown setting ${k.slice(0, 30)}`); }
+      if (a.mode != null && a.mode !== 'paper' && a.mode !== 'live') bad('overnight:config', 'mode must be paper or live');
+      return E.overnight.configure(a, 'user');
+    },
+    'overnight:approve': (a) => { obj('overnight:approve', a); const id = str('overnight:approve', a.id, 'id', { max: 64, re: /^[0-9a-f-]{36}$/ }); if (typeof a.approve !== 'boolean') bad('overnight:approve', 'approve must be a boolean'); return E.overnight.decideLive(id, a.approve, 'user'); },
+    'ibkr:status': () => E.overnight.ibkrStatus(),
+    'ibkr:validate': () => E.overnight.validate(),
+    'swing:status': () => E.swing.status(),
+    'swing:config': (a) => { obj('swing:config', a); return E.swing.configure(a, 'user'); },
+    'swing:scan': async (a) => { const o = obj('swing:scan', a, { optional: true }); try { const r = await E.swing.scan({ placeOrders: true, force: o.force === true }); return { ok: r.ok, reason: r.reason, placed: r.summary ? r.summary.placed : undefined }; } catch (e) { return { ok: false, reason: e.message }; } },
+    'swing:approve': (a) => { obj('swing:approve', a); const id = str('swing:approve', a.id, 'id', { max: 64, re: /^[0-9a-f-]{36}$/ }); if (typeof a.approve !== 'boolean') bad('swing:approve', 'approve must be a boolean'); return E.swing.approve(id, a.approve, 'user'); },
+    'swing:flatten': (a) => { obj('swing:flatten', a); return E.swing.flatten(str('swing:flatten', a.book, 'book', { max: 5, re: /^(core|small)$/ }), 'user'); },
+    'swing:reset': (a) => { obj('swing:reset', a); return E.swing.reset(str('swing:reset', a.book, 'book', { max: 5, re: /^(core|small)$/ }), 'user'); },
+    'swing:t212': () => E.swing.refreshT212(),
+    'snipe:status': () => ({ ...E.sniper.status(), tg: E.tg.status() }),
+    'snipe:config': (a) => { obj('snipe:config', a); return E.sniper.configure(a, 'user'); },
+    'snipe:arm': (a) => { obj('snipe:arm', a); return E.sniper.arm({ budgetSol: a.budgetSol, maxTrades: a.maxTrades }, 'user'); },
+    'snipe:disarm': () => E.sniper.disarm('by you'),
+    'snipe:sell': (a) => { obj('snipe:sell', a); return E.sniper.sellNow(str('snipe:sell', a.id, 'id', { max: 64, re: /^[0-9a-f-]{36}$/ }), 'user'); },
+    'snipe:flatten': (a) => { obj('snipe:flatten', a); return E.sniper.flatten(str('snipe:flatten', a.env, 'env', { max: 5, re: /^(paper|live)$/ }), 'user'); },
+    'tg:code': (a) => { obj('tg:code', a); return E.tg.sendCode(str('tg:code', a.phone, 'phone', { max: 16, re: /^\+\d{7,15}$/ })); },
+    'tg:verify': (a) => { obj('tg:verify', a); return E.tg.verify(str('tg:verify', a.code, 'code', { max: 10, re: /^\d{4,8}$/ }), a.password == null || a.password === '' ? null : str('tg:verify', a.password, 'password', { max: 256 })); },
+    'tg:channels': () => E.tg.channels(),
+    'tg:connect': () => E.tg.connect(),
+    'tg:logout': () => E.tg.logout(),
+    'meme:status': () => E.meme.status(),
+    'meme:selftest': () => E.meme.selfTest(),
+    'meme:config': (a) => {
+      const ch = 'meme:config';
+      obj(ch, a);
+      for (const k of Object.keys(a)) if (!['strategy', 'exits', 'risk', 'liveCapSol', 'liveAuthorized', 'env', 'running', 'paused'].includes(k)) bad(ch, `unknown key ${k.slice(0, 30)}`);
+      for (const k of ['strategy', 'exits', 'risk']) if (a[k] != null) { if (!isObj(a[k])) bad(ch, `${k} must be an object`); for (const [kk, v] of Object.entries(a[k])) if (!/^[A-Za-z]{1,40}$/.test(kk) || typeof v !== 'number' || !Number.isFinite(v)) bad(ch, `${k}.${String(kk).slice(0, 40)} must be a number`); }
+      return E.meme.configure(a, 'user');
+    },
+    'meme:approve': (a) => { obj('meme:approve', a); const id = str('meme:approve', a.id, 'id', { max: 64, re: /^[0-9a-f-]{36}$/ }); if (typeof a.approve !== 'boolean') bad('meme:approve', 'approve must be a boolean'); return E.meme.decide(id, a.approve, 'user'); },
+    'meme:flatten': (a) => { const o = obj('meme:flatten', a, { optional: true }); const env = o.env == null ? undefined : str('meme:flatten', o.env, 'env', { max: 5, re: /^(paper|live)$/ }); return E.meme.flatten(env, 'user'); },
     'liq:watch': (a) => {
       const ch = 'liq:watch';
       if (a == null || (isObj(a) && a.key == null)) { E.liq.stop(); return { watching: false }; }

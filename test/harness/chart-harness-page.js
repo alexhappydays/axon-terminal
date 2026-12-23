@@ -17,7 +17,7 @@ function reset(title) {
   for (const c of current) { try { c.destroy(); } catch (e) { console.error(e); } }
   current = [];
   host.replaceChildren();
-  titleBar.textContent = `AXON CHART HARNESS · ${title} · live Hyperliquid data · ${new Date().toISOString().slice(0, 19)}Z`;
+  titleBar.textContent = `AXIOM CHART HARNESS · ${title} · live Hyperliquid data · ${new Date().toISOString().slice(0, 19)}Z`;
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function waitFor(fn, ms, what) {

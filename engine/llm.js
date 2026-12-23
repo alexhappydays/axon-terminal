@@ -1,5 +1,5 @@
 'use strict';
-// LLM gateway: every Claude call in AXON goes through here.
+// LLM gateway: every Claude call in AXIOM goes through here.
 //
 // Kept from the audited core: json_schema structured outputs, refusal / max_tokens checks, the
 // server-side refusal fallback, typed errors and cache-aware cost accounting.

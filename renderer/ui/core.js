@@ -1,4 +1,4 @@
-// AXON renderer core: the one shared foundation every panel and view builds on.
+// AXIOM renderer core: the one shared foundation every panel and view builds on.
 // Rules: external text only ever reaches the DOM through textContent (h(), setText())
 // or esc(); numbers are formatted here so every panel shows them the same way.
 

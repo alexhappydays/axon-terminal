@@ -1,4 +1,4 @@
-// AXON preload (sandboxed, context-isolated). Exposes exactly:
+// AXIOM preload (sandboxed, context-isolated). Exposes exactly:
 //   window.axon = { invoke(channel, arg), on(fn) }
 // invoke() goes renderer -> main ('axon' IPC: sender check, allowlist, argument validation) -> engine.
 // on(fn) receives { type, data } from the engine's MessagePort (high-frequency push events) and
@@ -23,6 +23,13 @@ const CHANNELS = Object.freeze([
   'databento:status', 'databento:estimate', 'databento:download', 'databento:cancel',
   'stocks:status', 'stocks:order', 'stocks:cancel', 'stocks:close', 'stocks:watchlist',
   'stocks:search', 'stocks:providers', 'company:profile', 'company:filings', 'company:financials',
+  'meme:status', 'meme:config', 'meme:approve', 'meme:flatten', 'meme:selftest',
+  'newstrade:status', 'newstrade:config', 'newstrade:approve', 'hl:validate', 'hl:status',
+  'overnight:status', 'overnight:config', 'overnight:approve', 'ibkr:status', 'ibkr:validate',
+  'trend:status', 'trend:config',
+  'snipe:status', 'snipe:config', 'snipe:arm', 'snipe:disarm', 'snipe:sell', 'snipe:flatten',
+  'tg:code', 'tg:verify', 'tg:channels', 'tg:connect', 'tg:logout',
+  'swing:status', 'swing:config', 'swing:scan', 'swing:approve', 'swing:flatten', 'swing:reset', 'swing:t212',
   'open:external', 'win',
 ]);
 const ALLOWED = new Set(CHANNELS);

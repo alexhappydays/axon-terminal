@@ -23,7 +23,7 @@ test('defaults are locked, and nothing in settings alone can unlock', () => {
   const r1 = readiness({ track: TRACK_OK, account: ACCT, settings: SET, adapter: null });
   assert.equal(r1.available, false);
   assert.deepEqual(r1.checks.filter((c) => !c.ok).map((c) => c.id), ['adapter']);
-  assert.match(r1.blockers[0], /no live exchange adapter/);
+  assert.match(r1.blockers[0], /adapter has not been validated on testnet/);
 });
 
 test('each missing piece is its own blocker with a reason', () => {

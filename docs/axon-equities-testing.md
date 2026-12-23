@@ -1,8 +1,8 @@
-# AXON 2.0 equities: testing report
+# AXIOM 2.0 equities: testing report
 
 | Date | Run | Result |
 |---|---|---|
-| 2026-12-05 | Baseline before AXON 2.0 changes (`npm test`) | 734 / 734 pass |
+| 2026-12-05 | Baseline before AXIOM 2.0 changes (`npm test`) | 734 / 734 pass |
 | 2026-12-05 | After wave 1 (`npm test`) | 753 / 753 pass, including all earlier crypto tests |
 
 ## New tests in wave 1

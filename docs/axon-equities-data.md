@@ -1,4 +1,4 @@
-# AXON 2.0 equities: provider matrix and data dictionary
+# AXIOM 2.0 equities: provider matrix and data dictionary
 
 ## Provider entitlement matrix
 

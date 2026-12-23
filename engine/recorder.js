@@ -134,7 +134,7 @@ class Recorder {
             const oiM = Array.isArray(v) ? fin(v[2]) : null;
             if (oiM == null) continue;
             if (!byCoin.has(cn)) byCoin.set(cn, []);
-            byCoin.get(cn).push({ t: j.t, oiUsd: oiM * 1e6, src: 'AXON recorder (Hyperliquid metaAndAssetCtxs, hourly)' });
+            byCoin.get(cn).push({ t: j.t, oiUsd: oiM * 1e6, src: 'AXIOM recorder (Hyperliquid metaAndAssetCtxs, hourly)' });
           }
         }
       }

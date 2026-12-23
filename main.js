@@ -1,4 +1,4 @@
-// AXON Terminal: Electron main process.
+// AXIOM Terminal: Electron main process.
 //
 // A thin, hardened shell around the engine. All market data, agents, risk and the paper desk
 // run in an Electron utilityProcess (engine/host.js). This file only owns:
@@ -55,11 +55,18 @@ const CHANNELS = Object.freeze([
   'databento:status', 'databento:estimate', 'databento:download', 'databento:cancel',
   'stocks:status', 'stocks:order', 'stocks:cancel', 'stocks:close', 'stocks:watchlist',
   'stocks:search', 'stocks:providers', 'company:profile', 'company:filings', 'company:financials',
+  'meme:status', 'meme:config', 'meme:approve', 'meme:flatten', 'meme:selftest',
+  'newstrade:status', 'newstrade:config', 'newstrade:approve', 'hl:validate', 'hl:status',
+  'overnight:status', 'overnight:config', 'overnight:approve', 'ibkr:status', 'ibkr:validate',
+  'trend:status', 'trend:config',
+  'snipe:status', 'snipe:config', 'snipe:arm', 'snipe:disarm', 'snipe:sell', 'snipe:flatten',
+  'tg:code', 'tg:verify', 'tg:channels', 'tg:connect', 'tg:logout',
+  'swing:status', 'swing:config', 'swing:scan', 'swing:approve', 'swing:flatten', 'swing:reset', 'swing:t212',
   'open:external', 'win',
 ]);
 // Channels main answers itself; everything else goes to the engine.
 const MAIN_CHANNELS = Object.freeze(['keys:set', 'win', 'open:external']);
-const SECRET_NAMES = Object.freeze(['anthropic', 'x', 'cryptopanic', 'telegram', 'discord', 'databento', 'alpacaKey', 'alpacaSecret', 'secContact']);
+const SECRET_NAMES = Object.freeze(['anthropic', 'x', 'cryptopanic', 'telegram', 'discord', 'databento', 'alpacaKey', 'alpacaSecret', 'secContact', 'solRpc', 'jupiter', 'solWallet', 't212Key', 't212Secret', 'hlAgentKey', 'hlAgentKeyTestnet', 'tgApiId', 'tgApiHash', 'tgSession']);
 
 const KB = 1024;
 const MAX_ARG_BYTES = 64 * KB;          // default cap on one invoke argument (JSON size)
@@ -254,9 +261,21 @@ const VALIDATORS = {
     const name = oneOf(a.name, 'name', SECRET_NAMES);
     const value = typeof a.value === 'string' ? a.value.trim() : a.value == null ? '' : fail('value must be a string');
     if (value.length > 4096) fail('value is longer than 4096 characters');
-    if (/[\x00-\x1f\x7f\s]/.test(value)) fail('value contains spaces or control characters');
+    // The SEC contact is "Name email" by design (SEC fair-access User-Agent), so it alone may contain
+    // single spaces; it must still be printable ASCII and include an email address.
+    if (name === 'secContact') { if (value && (!/^[\x20-\x7e]+$/.test(value) || /\s{2,}/.test(value) || !/[^\s@]+@[^\s@]+\.[A-Za-z]{2,}/.test(value))) fail('the SEC contact is your name and email, for example: Jane Doe jane@example.com'); }
+    else if (/[\x00-\x1f\x7f\s]/.test(value)) fail('value contains spaces or control characters');
     if (value && name === 'discord' && !/^https:\/\/(discord\.com|discordapp\.com|ptb\.discord\.com|canary\.discord\.com)\/api\/webhooks\/\d+\/[\w-]+$/.test(value)) fail('a Discord webhook URL looks like https://discord.com/api/webhooks/<id>/<token>');
     if (value && name === 'telegram' && !/^\d{5,}:[\w-]{30,}$/.test(value)) fail('a Telegram bot token looks like 123456789:AA… (from BotFather)');
+    if (value && name === 'tgApiId' && !/^\d{3,12}$/.test(value)) fail('a Telegram API id is a number (my.telegram.org › API development tools)');
+    if (value && name === 'tgApiHash' && !/^[0-9a-f]{32}$/.test(value)) fail('a Telegram API hash is 32 characters, 0-9 and a-f (my.telegram.org › API development tools)');
+    // The login session is created by the engine after you sign in; from the window it can only be removed.
+    if (value && name === 'tgSession') fail('the Telegram session is created by logging in on the SNIPER screen');
+    if (value && name === 'solRpc' && !/^https:\/\/[A-Za-z0-9.-]+(:\d{1,5})?(\/[\x21-\x7e]*)?$/.test(value)) fail('a Solana RPC URL starts with https:// (for example a Helius or QuickNode mainnet URL)');
+    if (value && name === 'jupiter' && !/^[\w-]{8,200}$/.test(value)) fail('a Jupiter API key is letters, digits, - and _ (from portal.jup.ag)');
+    if (value && (name === 't212Key' || name === 't212Secret') && !/^[\x21-\x7e]{10,200}$/.test(value)) fail('a Trading 212 API key or secret is the text shown once when you create the key (Settings › API in the Trading 212 app)');
+    if (value && (name === 'hlAgentKey' || name === 'hlAgentKeyTestnet') && !/^(0x)?[0-9a-fA-F]{64}$/.test(value)) fail('a Hyperliquid API wallet private key is 64 hex characters (shown once when you create the API wallet at app.hyperliquid.xyz/API). Never paste your main wallet key.');
+    if (value && name === 'solWallet' && !/^[1-9A-HJ-NP-Za-km-z]{85,90}$/.test(value)) fail('a Solana private key is the base58 text (about 88 characters) that Phantom or Axiom exports. Use a dedicated hot wallet.');
     return { name, value };
   },
   'engine:control': (a) => {
@@ -289,6 +308,131 @@ const VALIDATORS = {
   },
   'liq:watch': (a) => { if (a == null) return null; a = obj(a, 'liq:watch'); return a.key == null ? { key: null } : clean({ key: mkey(a.key), res: a.res == null ? undefined : str(a.res, 'res', { max: 6, re: /^(fine|coarse)$/ }) }); },
   'liq:heatmap': (a) => { a = obj(a, 'liq:heatmap'); return clean({ key: mkey(a.key), since: optNum(a.since, 'since', { min: 0, int: true }) }); },
+  'trend:status': (a) => none(a, 'trend:status'),
+  'snipe:status': (a) => none(a, 'snipe:status'),
+  'snipe:disarm': (a) => none(a, 'snipe:disarm'),
+  'tg:channels': (a) => none(a, 'tg:channels'),
+  'tg:connect': (a) => none(a, 'tg:connect'),
+  'tg:logout': (a) => none(a, 'tg:logout'),
+  'snipe:arm': (a) => { a = obj(a, 'snipe:arm'); return { budgetSol: num(a.budgetSol, 'budgetSol', { min: 0.005, max: 10 }), maxTrades: num(a.maxTrades, 'maxTrades', { min: 1, max: 50, int: true }) }; },
+  'snipe:sell': (a) => { a = obj(a, 'snipe:sell'); return { id: str(a.id, 'id', { max: 64, re: /^[0-9a-f-]{36}$/ }) }; },
+  'snipe:flatten': (a) => { a = obj(a, 'snipe:flatten'); return { env: oneOf(a.env, 'env', ['paper', 'live']) }; },
+  'tg:code': (a) => { a = obj(a, 'tg:code'); return { phone: str(a.phone, 'phone', { max: 16, re: /^\+\d{7,15}$/ }) }; },
+  'tg:verify': (a) => { a = obj(a, 'tg:verify'); return clean({ code: str(a.code, 'code', { max: 8, re: /^\d{4,8}$/ }), password: a.password == null || a.password === '' ? undefined : str(a.password, 'password', { max: 256 }) }); },
+  'snipe:config': (a) => {
+    a = obj(a, 'snipe:config');
+    const NUM = { sizeSol: [0.005, 1], tpPct: [5, 2000], slPct: [3, 90], partialPct: [0, 100], trailPct: [5, 80], maxOpen: [1, 5], maxAgeSec: [10, 600], slippageBps: [50, 2500], maxTop10Pct: [10, 100], maxRoundTripLossPct: [1, 30], maxImpactPct: [0.5, 20], pollSec: [2, 30] };
+    const out = {};
+    for (const [k, v] of Object.entries(a)) {
+      if (NUM[k]) out[k] = num(v, k, { min: NUM[k][0], max: NUM[k][1] });
+      else if (k === 'enabled' || k === 'requireMintRevoked' || k === 'requireFreezeRevoked') { if (typeof v !== 'boolean') fail(`${k} must be true or false`); out[k] = v; }
+      else if (k === 'env') out.env = oneOf(v, 'env', ['paper', 'live']);
+      else if (k === 'channels') {
+        if (!Array.isArray(v) || v.length > 20) fail('channels must be a list of up to 20');
+        out.channels = v.map((c) => { c = obj(c, 'channel'); return { id: str(String(c.id), 'channel id', { max: 21, re: /^-?\d{1,20}$/ }), title: typeof c.title === 'string' ? c.title.slice(0, 64) : '' }; });
+      } else fail(`snipe:config: unknown setting ${String(k).slice(0, 30)}`);
+    }
+    return out;
+  },
+  'trend:config': (a) => {
+    a = obj(a, 'trend:config');
+    const out = {};
+    const RANGE = { volTarget: [0.1, 1.5], maxGross: [0.25, 3], minTradeFrac: [0, 0.5] };
+    for (const [id, v] of Object.entries(a)) {
+      if (id !== 'majors' && id !== 'memes') fail(`trend:config: unknown sleeve ${id.slice(0, 20)}`);
+      const x = obj(v, id); out[id] = {};
+      for (const [k, val] of Object.entries(x)) {
+        if (k === 'enabled' || k === 'longShort') { if (typeof val !== 'boolean') fail(`${k} must be true or false`); out[id][k] = val; continue; }
+        if (!RANGE[k]) fail(`trend:config: unknown setting ${k.slice(0, 30)}`);
+        out[id][k] = num(val, `${id}.${k}`, { min: RANGE[k][0], max: RANGE[k][1] });
+      }
+    }
+    return out;
+  },
+  'overnight:status': (a) => none(a, 'overnight:status'),
+  'overnight:approve': (a) => { a = obj(a, 'overnight:approve'); if (typeof a.approve !== 'boolean') fail('approve must be true or false'); return { id: str(a.id, 'id', { max: 64, re: /^[0-9a-f-]{36}$/ }), approve: a.approve }; },
+  'ibkr:status': (a) => none(a, 'ibkr:status'),
+  'ibkr:validate': (a) => none(a, 'ibkr:validate'),
+  'overnight:config': (a) => {
+    a = obj(a, 'overnight:config');
+    for (const k of Object.keys(a)) if (!['enabled', 'paused', 'mode', 'strategy'].includes(k)) fail(`overnight:config: unknown key ${k.slice(0, 30)}`);
+    const out = {};
+    if (a.mode != null) out.mode = oneOf(a.mode, 'mode', ['paper', 'live']);
+    for (const k of ['enabled', 'paused']) if (a[k] != null) { if (typeof a[k] !== 'boolean') fail(`${k} must be true or false`); out[k] = a[k]; }
+    if (a.strategy != null) {
+      const s = obj(a.strategy, 'strategy'); out.strategy = {};
+      const RANGE = { lev: [0.25, 2], rateApr: [0, 15], capUsd: [0, 6000], approvalLeadMin: [5, 360], entryLeadSec: [5, 120], exitDelaySec: [0, 120], ibkrPort: [1024, 65535] };
+      for (const [k, v] of Object.entries(s)) {
+        if (k === 'venue') { out.strategy.venue = oneOf(v, 'venue', ['mnq', 'qqq', 'spreadbet', 'xyz100']); continue; }
+        if (!RANGE[k]) fail(`strategy: unknown key ${k.slice(0, 30)}`);
+        if (k === 'capUsd' && (v === null || v === '')) { out.strategy.capUsd = null; continue; }
+        out.strategy[k] = num(v, `strategy.${k}`, { min: RANGE[k][0], max: RANGE[k][1] });
+      }
+    }
+    return out;
+  },
+  'newstrade:status': (a) => none(a, 'newstrade:status'),
+  'newstrade:approve': (a) => { a = obj(a, 'newstrade:approve'); if (typeof a.approve !== 'boolean') fail('approve must be true or false'); return { id: str(a.id, 'id', { max: 64, re: /^[0-9a-f-]{36}$/ }), approve: a.approve }; },
+  'hl:validate': (a) => none(a, 'hl:validate'),
+  'hl:status': (a) => none(a, 'hl:status'),
+  'newstrade:config': (a) => {
+    a = obj(a, 'newstrade:config');
+    for (const k of Object.keys(a)) if (!['enabled', 'paused', 'strategy', 'mode', 'liveRiskPct'].includes(k)) fail(`newstrade:config: unknown key ${k.slice(0, 30)}`);
+    const out = {};
+    if (a.mode != null) out.mode = oneOf(a.mode, 'mode', ['paper', 'live']);
+    if (a.liveRiskPct != null) out.liveRiskPct = num(a.liveRiskPct, 'liveRiskPct', { min: 0.1, max: 2 });
+    for (const k of ['enabled', 'paused']) if (a[k] != null) { if (typeof a[k] !== 'boolean') fail(`${k} must be true or false`); out[k] = a[k]; }
+    if (a.strategy != null) {
+      const s = obj(a.strategy, 'strategy'); out.strategy = {};
+      const NUM = ['maxAgeMin', 'minConfidence', 'confirmWindowMin', 'minMoveSigma', 'maxGiveBackFrac', 'maxLev', 'stopSigma', 'stopMoveFrac', 'takeR', 'takeRLarge', 'maxHoldMin', 'cooldownMin', 'maxTradesPerDay'];
+      for (const [k, v] of Object.entries(s)) {
+        if (k === 'minMagnitude') { out.strategy.minMagnitude = oneOf(v, 'minMagnitude', ['small', 'medium', 'large']); continue; }
+        if (!NUM.includes(k)) fail(`strategy: unknown key ${k.slice(0, 30)}`);
+        out.strategy[k] = num(v, `strategy.${k}`, { min: 0, max: 1440 });
+      }
+    }
+    return out;
+  },
+  'swing:status': (a) => none(a, 'swing:status'),
+  'swing:t212': (a) => none(a, 'swing:t212'),
+  'swing:scan': (a) => { if (a == null) return {}; a = obj(a, 'swing:scan'); if (a.force != null && typeof a.force !== 'boolean') fail('force must be true or false'); return clean({ force: a.force }); },
+  'swing:approve': (a) => { a = obj(a, 'swing:approve'); if (typeof a.approve !== 'boolean') fail('approve must be true or false'); return { id: str(a.id, 'id', { max: 64, re: /^[0-9a-f-]{36}$/ }), approve: a.approve }; },
+  'swing:flatten': (a) => { a = obj(a, 'swing:flatten'); return { book: oneOf(a.book, 'book', ['core', 'small']) }; },
+  'swing:reset': (a) => { a = obj(a, 'swing:reset'); return { book: oneOf(a.book, 'book', ['core', 'small']) }; },
+  'swing:config': (a) => {
+    a = obj(a, 'swing:config');
+    const allowed = ['paused', 'mode', 't212Env', 't212Filter', 'books'];
+    for (const k of Object.keys(a)) if (!allowed.includes(k)) fail(`swing:config: unknown key ${k.slice(0, 30)}`);
+    const bool = (v, n) => { if (v == null) return undefined; if (typeof v !== 'boolean') fail(`${n} must be true or false`); return v; };
+    let books;
+    if (a.books != null) {
+      const b = obj(a.books, 'books'); books = {};
+      for (const [id, o] of Object.entries(b)) {
+        if (id !== 'core' && id !== 'small') fail('books: core or small');
+        const x = obj(o, `books.${id}`), out = {};
+        for (const [k, v] of Object.entries(x)) {
+          if (k === 'enabled') { out.enabled = bool(v, `books.${id}.enabled`); continue; }
+          if (!['capital', 'riskPct', 'maxPosPct', 'maxPositions', 'maxNewPerDay', 'dailyLossPct', 'maxDrawdownPct', 'slipBps', 'fxBps'].includes(k)) fail(`books.${id}: unknown key ${k.slice(0, 30)}`);
+          out[k] = num(v, `books.${id}.${k}`, { min: 0, max: 1e7 });
+        }
+        books[id] = out;
+      }
+    }
+    return clean({ paused: bool(a.paused, 'paused'), mode: a.mode == null ? undefined : oneOf(a.mode, 'mode', ['auto', 'approve']), t212Env: a.t212Env == null ? undefined : oneOf(a.t212Env, 't212Env', ['demo', 'live']), t212Filter: bool(a.t212Filter, 't212Filter'), books });
+  },
+  'meme:status': (a) => none(a, 'meme:status'),
+  'meme:selftest': (a) => none(a, 'meme:selftest'),
+  'meme:flatten': (a) => { a = obj(a, 'meme:flatten'); return clean({ env: a.env == null ? undefined : oneOf(a.env, 'env', ['paper', 'live']) }); },
+  'meme:approve': (a) => { a = obj(a, 'meme:approve'); if (typeof a.approve !== 'boolean') fail('approve must be true or false'); return { id: str(a.id, 'id', { max: 64, re: /^[0-9a-f-]{36}$/ }), approve: a.approve }; },
+  'meme:config': (a) => {
+    a = obj(a, 'meme:config');
+    const allowed = ['strategy', 'exits', 'risk', 'liveCapSol', 'liveAuthorized', 'env', 'running', 'paused', 'adaptive'];
+    for (const k of Object.keys(a)) if (!allowed.includes(k)) fail(`meme:config: unknown key ${k.slice(0, 30)}`);
+    const nums = (o, name) => { if (o == null) return undefined; o = obj(o, name); const out = {}; for (const [k, v] of Object.entries(o)) { if (!/^[A-Za-z]{1,40}$/.test(k)) fail(`${name}: bad key`); out[k] = num(v, `${name}.${k}`, { min: -1e9, max: 1e9 }); } return out; };
+    const bool = (v, n) => { if (v == null) return undefined; if (typeof v !== 'boolean') fail(`${n} must be true or false`); return v; };
+    return clean({ strategy: nums(a.strategy, 'strategy'), exits: nums(a.exits, 'exits'), risk: nums(a.risk, 'risk'), liveCapSol: optNum(a.liveCapSol, 'liveCapSol', { min: 0, max: 1 }),
+      liveAuthorized: bool(a.liveAuthorized, 'liveAuthorized'), env: a.env == null ? undefined : oneOf(a.env, 'env', ['paper', 'live']), running: bool(a.running, 'running'), paused: bool(a.paused, 'paused'), adaptive: bool(a.adaptive, 'adaptive') });
+  },
   'flow:footprint': (a) => { a = obj(a, 'flow:footprint'); return clean({ key: mkey(a.key), tf: a.tf == null ? undefined : str(a.tf, 'tf', { max: 4, re: /^(1m|5m|15m)$/ }), stepBps: optNum(a.stepBps, 'stepBps', { min: 0.1, max: 100 }), candles: optNum(a.candles, 'candles', { min: 1, max: 120, int: true }), largeUsd: optNum(a.largeUsd, 'largeUsd', { min: 1000, max: 1e8 }) }); },
   'databento:status': (a) => none(a, 'databento:status'),
   'databento:estimate': (a) => none(a, 'databento:estimate'),
@@ -388,7 +532,9 @@ function invokeTimeoutMs(ch) {
   if (ch === 'backtest' || ch === 'model:train' || ch === 'evolve:run') return 3 * 3600e3;
   if (ch === 'ask') return 10 * 60e3;
   if (ch === 'chart:history' || ch === 'funding:history' || ch === 'perf:query' || ch === 'memory:search' || ch === 'research:result') return 120e3;
-  if (ch === 'state:get' || ch === 'exec:flatten' || ch === 'risk:kill') return 60e3;
+  if (ch === 'state:get' || ch === 'exec:flatten' || ch === 'risk:kill' || ch === 'meme:approve' || ch === 'meme:selftest' || ch === 'newstrade:approve' || ch === 'hl:validate' || ch === 'overnight:approve' || ch === 'ibkr:validate' || ch === 'ibkr:status') return 90e3;
+  if (ch === 'meme:flatten') return 180e3;
+  if (ch === 'snipe:flatten' || ch === 'snipe:sell' || ch === 'snipe:arm' || ch === 'tg:code' || ch === 'tg:verify' || ch === 'tg:connect' || ch === 'tg:channels') return 120e3;
   return 45e3;
 }
 
@@ -409,13 +555,13 @@ function errorPageHtml({ crashes, windowMin, reason, engineState }) {
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   return `<!doctype html><html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
-<title>AXON Terminal: display stopped</title>
+<title>AXIOM Terminal: display stopped</title>
 <style>body{background:#07080a;color:#d6d9de;font:13px/1.5 Consolas,'Cascadia Mono',monospace;margin:0;padding:48px;-webkit-app-region:drag}
 h1{color:#f5a623;font-size:15px;letter-spacing:.08em;margin:0 0 16px}p{max-width:760px}b{color:#ea3943}code{color:#fff}</style></head>
-<body><h1>AXON TERMINAL: DISPLAY STOPPED</h1>
+<body><h1>AXIOM TERMINAL: DISPLAY STOPPED</h1>
 <p><b>The window's renderer process stopped ${esc(crashes)} times within ${esc(windowMin)} minutes</b> (last reason: <code>${esc(reason)}</code>), so it is no longer reloaded automatically.</p>
 <p>Engine process: <code>${esc(engineState)}</code>. The paper desk runs in the engine, not in this window.</p>
-<p>To try again, use <code>Reload window</code> in the AXON tray menu, or quit from the tray menu (or press Alt+F4) and restart the app. Details are in the shell log in the data folder (logs/shell-*.log).</p>
+<p>To try again, use <code>Reload window</code> in the AXIOM tray menu, or quit from the tray menu (or press Alt+F4) and restart the app. Details are in the shell log in the data folder (logs/shell-*.log).</p>
 </body></html>`;
 }
 
@@ -460,8 +606,14 @@ function runApp({ app, BrowserWindow, ipcMain, shell, safeStorage, Tray, Menu, N
   const ENV_DATA = process.env.AXON_DATA ? path.resolve(process.env.AXON_DATA) : null;
 
   // Test runs (AXON_DATA) keep Chromium's userData out of the real profile too, so the
-  // single-instance lock, cookies and caches never touch %APPDATA%\AXON Terminal.
+  // single-instance lock, cookies and caches never touch %APPDATA%\AXIOM Terminal.
   if (ENV_DATA) app.setPath('userData', process.env.AXON_USERDATA ? path.resolve(process.env.AXON_USERDATA) : path.join(path.dirname(ENV_DATA), path.basename(ENV_DATA) + '-userdata'));
+  // Rename AXON -> AXIOM: the product name decides the userData folder. An install that already has
+  // data under the old name keeps using it, so keys, settings and paper books carry over.
+  if (!ENV_DATA) {
+    const legacy = path.join(app.getPath('appData'), 'AXON Terminal');
+    try { if (!fs.existsSync(app.getPath('userData')) && fs.existsSync(legacy)) app.setPath('userData', legacy); } catch { /* keep the default */ }
+  }
   const DATA_DIR = ENV_DATA || path.join(app.getPath('userData'), 'data');
 
   // ------------------------------------------------------------ single instance (REL-9)
@@ -504,7 +656,7 @@ function runApp({ app, BrowserWindow, ipcMain, shell, safeStorage, Tray, Menu, N
     sendRenderer('log', item);
   }
 
-  process.on('uncaughtException', (e) => { log('error', `uncaught exception in main: ${e && e.stack || e}`); notify('AXON shell error', String(e && e.message || e).slice(0, 200)); });
+  process.on('uncaughtException', (e) => { log('error', `uncaught exception in main: ${e && e.stack || e}`); notify('AXIOM shell error', String(e && e.message || e).slice(0, 200)); });
   process.on('unhandledRejection', (e) => { log('error', `unhandled rejection in main: ${e && e.stack || e}`); });
 
   // ------------------------------------------------------------ renderer messaging
@@ -524,7 +676,7 @@ function runApp({ app, BrowserWindow, ipcMain, shell, safeStorage, Tray, Menu, N
   // The owner's "Restart engine" button after the shell gave up. A new start is allowed its own
   // restart budget; if it keeps crashing the shell gives up again and says so again.
   function restartEngineByUser() {
-    if (quitting) return { ok: false, reason: 'AXON is quitting' };
+    if (quitting) return { ok: false, reason: 'AXIOM is quitting' };
     if (!engine.gaveUp) return { ok: false, reason: `the engine is ${engineState()}; there is nothing to restart` };
     engine.gaveUp = false;
     engine.restarts = new RateWindow(engine.restarts.max, engine.restarts.windowMs);
@@ -580,7 +732,7 @@ function runApp({ app, BrowserWindow, ipcMain, shell, safeStorage, Tray, Menu, N
       // logged with the incident, never the value.
       const msg = `Stored key(s) ${bad.join(', ')} cannot be decrypted on this Windows account (safeStorage). They are NOT in use; save them again in Settings. Cause: ${bad.map((n) => `${n}: ${reasons[n]}`).join(' | ')}`;
       incident('error', msg);
-      if (!toldUnreadable) { toldUnreadable = true; notify('AXON: stored key unreadable', msg); }
+      if (!toldUnreadable) { toldUnreadable = true; notify('AXIOM: stored key unreadable', msg); }
     }
     return { secrets, states, reasons };
   }
@@ -636,7 +788,7 @@ function runApp({ app, BrowserWindow, ipcMain, shell, safeStorage, Tray, Menu, N
     delete env.ELECTRON_RUN_AS_NODE; delete env.NODE_OPTIONS;
     let child;
     try {
-      child = utilityProcess.fork(entry, [], { serviceName: 'AXON Engine', stdio: 'pipe', env });
+      child = utilityProcess.fork(entry, [], { serviceName: 'AXIOM Engine', stdio: 'pipe', env });
     } catch (e) {
       incident('error', `engine process could not be started: ${e.message}`);
       scheduleRestart(null);
@@ -696,6 +848,11 @@ function runApp({ app, BrowserWindow, ipcMain, shell, safeStorage, Tray, Menu, N
       }
       case 'evt': return onEngineEvt(m.type, m.data);
       case 'notify': return notify(m.title, m.body);
+      case 'savesecret': {
+        // Only the Telegram login session, created by the engine after you sign in.
+        if (m.name !== 'tgSession' || typeof m.value !== 'string' || m.value.length > 4096) { log('warn', 'engine sent an unexpected secret; ignored'); return; }
+        return setKey({ name: 'tgSession', value: m.value }).catch((e) => incident('error', `Telegram session could not be saved: ${e.message}`));
+      }
       case 'log': return log(['error', 'warn', 'info', 'debug'].includes(m.level) ? m.level : 'info', String(m.msg ?? ''), 'engine');
       case 'fatal': {
         incident('error', `engine reported a fatal error: ${m.error}`);
@@ -767,9 +924,9 @@ function runApp({ app, BrowserWindow, ipcMain, shell, safeStorage, Tray, Menu, N
     if (quitting) return;
     if (!engine.restarts.hit()) {
       engine.gaveUp = true;
-      const msg = `The engine stopped ${engine.restarts.max} times within 10 minutes (last exit code ${code}). It will not be restarted automatically; quit and restart AXON. The paper desk is NOT running.`;
+      const msg = `The engine stopped ${engine.restarts.max} times within 10 minutes (last exit code ${code}). It will not be restarted automatically; quit and restart AXIOM. The paper desk is NOT running.`;
       incident('error', msg);
-      notify('AXON engine stopped', msg);
+      notify('AXIOM engine stopped', msg);
       sendRenderer('boot', { step: 'engine-process', status: 'fail', detail: msg, t: Date.now() });
       shellDetail = msg;
       pushShell();
@@ -779,7 +936,7 @@ function runApp({ app, BrowserWindow, ipcMain, shell, safeStorage, Tray, Menu, N
     const n = engine.restarts.count();
     const delay = restartDelayMs(n);
     incident('warn', `restarting the engine in ${Math.round(delay / 1000)} s (restart ${n} of ${engine.restarts.max} allowed per 10 min)`);
-    notify('AXON engine restarting', `The engine process stopped (code ${code}). Restarting in ${Math.round(delay / 1000)} s (${n}/${engine.restarts.max} in 10 min).`);
+    notify('AXIOM engine restarting', `The engine process stopped (code ${code}). Restarting in ${Math.round(delay / 1000)} s (${n}/${engine.restarts.max} in 10 min).`);
     clearTimeout(engine.restartTimer);
     engine.restartTimer = setTimeout(() => { engine.restartTimer = null; startEngine(); }, delay);
     refreshTray();
@@ -788,7 +945,7 @@ function runApp({ app, BrowserWindow, ipcMain, shell, safeStorage, Tray, Menu, N
   // ------------------------------------------------------------ invoke bridge
   function engineInvoke(ch, arg, timeoutMs = invokeTimeoutMs(ch)) {
     return new Promise((resolve, reject) => {
-      if (engine.gaveUp) { reject(new Error('the engine is stopped after repeated crashes; restart AXON')); return; }
+      if (engine.gaveUp) { reject(new Error('the engine is stopped after repeated crashes; restart AXIOM')); return; }
       if (engine.pending.size + engine.queue.length >= 500) { reject(new Error('too many engine requests in flight')); return; }
       const r = { id: engine.nextId++, ch, arg, resolve, reject, timer: null };
       r.timer = setTimeout(() => {
@@ -821,7 +978,7 @@ function runApp({ app, BrowserWindow, ipcMain, shell, safeStorage, Tray, Menu, N
   ipcMain.handle('axon', async (e, msg) => {
     if (!trustedSender(e)) {
       log('warn', `invoke refused: untrusted sender ${e.senderFrame ? String(e.senderFrame.url).slice(0, 120) : '(no frame)'}`);
-      throw new Error('blocked: request did not come from the AXON window');
+      throw new Error('blocked: request did not come from the AXIOM window');
     }
     const v = validateInvoke(msg);
     if (!v.ok) { log('warn', `invoke refused: ${v.error}`); throw new Error(v.error); }
@@ -832,7 +989,39 @@ function runApp({ app, BrowserWindow, ipcMain, shell, safeStorage, Tray, Menu, N
     if (ch === 'engine:control') {
       const action = typeof arg === 'string' ? arg : arg.action;
       if (action === 'restart') return restartEngineByUser();
-      if (CONFIRM_ACTIONS.includes(action) && !(await confirmDestructive(action))) return { ok: false, reason: `${action} cancelled: not confirmed in the AXON confirmation dialog` };
+      if (CONFIRM_ACTIONS.includes(action) && !(await confirmDestructive(action))) return { ok: false, reason: `${action} cancelled: not confirmed in the AXIOM confirmation dialog` };
+    }
+    if (ch === 'swing:reset' && !(await confirmDestructive(`reset the ${arg.book.toUpperCase()} swing book`, { button: 'Reset this book', message: `Reset the ${arg.book.toUpperCase()} stock swing book?`, detail: 'Its paper positions, orders and trade history are deleted and it restarts from its configured capital. The other book is not touched. This cannot be undone.' }))) return { ok: false, reason: 'cancelled: not confirmed in the AXIOM confirmation dialog' };
+    if (ch === 'snipe:arm') {
+      // Arming is the consent for automatic live buys: confirmed natively with the exact limits, never by the renderer alone.
+      let st = null;
+      try { st = await engineInvoke('snipe:status'); } catch { /* shown as unknown */ }
+      const size = st && st.cfg ? st.cfg.sizeSol : null, tp = st && st.cfg ? st.cfg.tpPct : null, sl = st && st.cfg ? st.cfg.slPct : null;
+      const chans = st && st.cfg && Array.isArray(st.cfg.channels) ? st.cfg.channels.map((c) => c.title || c.id).join(', ').slice(0, 200) : 'unknown';
+      if (!(await confirmLive(`ARM the callout sniper with real SOL: up to ${arg.maxTrades} buys, ${arg.budgetSol} SOL in total`,
+        `Every new token address posted in: ${chans}\nwill be bought automatically with ${size == null ? '?' : size} SOL from your hot wallet, with no further click, after the safety checks pass. Sells run automatically (take profit ${tp == null ? '?' : tp}%, stop loss ${sl == null ? '?' : sl}%). Callout tokens are extremely risky: many go to zero within minutes, and the channel owner may be selling into your buy. The session ends after 12 hours, when the budget or trade count is used, on restart or with the kill switch.`)))
+        return { ok: false, reason: 'cancelled: not confirmed in the AXIOM confirmation dialog' };
+    }
+    if (ch === 'meme:config' && (arg.env === 'live' || arg.liveAuthorized === true) && !(await confirmLive(arg.env === 'live' ? 'switch the memecoin desk to LIVE trading' : 'authorize live memecoin trading', arg.env === 'live' ? 'Entries still need your approval one by one; exits run automatically. Real SOL from your hot wallet is at risk.' : 'This alone sends no order. Live still needs the paper track record, a cap, a funded wallet and the swap self-test.'))) return { ok: false, reason: 'cancelled: not confirmed in the AXIOM confirmation dialog' };
+    if (ch === 'newstrade:config' && arg.mode === 'live' && !(await confirmLive('switch the news trader to LIVE (Hyperliquid mainnet)', 'Each live trade still needs your approval in a dialog like this one. Live only unlocks once the paper record, cap, funded account, your authorization and the testnet validation all pass. Hyperliquid is on the FCA warning list: no FSCS or Ombudsman protection. Hyperliquid\'s own terms bar US persons and some other jurisdictions; you confirm you are allowed to use it where you live.'))) return { ok: false, reason: 'cancelled: not confirmed in the AXIOM confirmation dialog' };
+    if (ch === 'overnight:config' && arg.mode === 'live' && !(await confirmLive('switch the overnight Nasdaq desk to LIVE (IBKR micro futures)', 'Nothing is sent by this switch. Each night\'s buy still needs your approval in a dialog like this one; the sell at the open is automatic. Live unlocks only when the paper record, your cap, a funded IBKR account, your authorization and the IBKR paper-account validation all pass (on an IBKR paper account the record and funds checks are waived: simulated money). Futures are leveraged: a 10% overnight gap on one MNQ contract loses about $5,000.'))) return { ok: false, reason: 'cancelled: not confirmed in the AXIOM confirmation dialog' };
+    if (ch === 'overnight:approve' && arg.approve === true) {
+      let pr = null;
+      try { const st = await engineInvoke('overnight:status'); pr = st && st.live && st.live.proposal && st.live.proposal.id === arg.id ? st.live.proposal : null; } catch { /* refused below */ }
+      if (!pr) return { ok: false, reason: 'proposal not found or expired' };
+      if (!(await confirmLive(`${pr.paperAccount ? 'IBKR PAPER' : 'LIVE'}: BUY ${Number(pr.qty)} MNQ at tonight's close`, `Account ${String(pr.account).slice(0, 20)}${pr.paperAccount ? ' (paper, simulated money)' : ' (REAL MONEY)'}. About $${pr.notional} of Nasdaq-100 exposure (${pr.lev}x), contract ${String(pr.expiry).slice(0, 8)}. A 10% overnight gap would lose about $${pr.stress}. The buy goes in seconds before the close; the sell goes in automatically at the ${String(pr.nextDate).slice(0, 10)} open. Keep the IBKR gateway logged in until then.`))) return { ok: false, reason: 'cancelled: not confirmed in the AXIOM confirmation dialog' };
+    }
+    if (ch === 'newstrade:approve' && arg.approve === true) {
+      let pr = null;
+      try { const st = await engineInvoke('newstrade:status'); pr = st && st.live && Array.isArray(st.live.proposals) ? st.live.proposals.find((p) => p.id === arg.id) : null; } catch { /* refused below */ }
+      if (!pr) return { ok: false, reason: 'proposal not found or expired' };
+      if (!(await confirmLive(`LIVE ${String(pr.side).toUpperCase()} ${String(pr.coin).slice(0, 8)} ${pr.lev}x on Hyperliquid`, `Notional $${pr.notional}, margin $${pr.margin} (isolated), loss at the stop about $${pr.risk}. Stop ${pr.stop}, take-profit ${pr.tp}, both placed on the exchange with the entry. News: ${String(pr.title || '').slice(0, 160)}. The engine refuses to send if the price moved more than half the stop distance since the proposal.`))) return { ok: false, reason: 'cancelled: not confirmed in the AXIOM confirmation dialog' };
+    }
+    if (ch === 'meme:approve' && arg.approve === true) {
+      let pr = null;
+      try { const st = await engineInvoke('meme:status'); pr = st && Array.isArray(st.proposals) ? st.proposals.find((p) => p.id === arg.id) : null; } catch { /* refused below */ }
+      if (!pr) return { ok: false, reason: 'proposal not found or expired' };
+      if (!(await confirmLive(`BUY ${String(pr.symbol).slice(0, 24)} for ${pr.sizeSol} SOL (live)`, `Mint ${String(pr.mint).slice(0, 44)}. Real SOL from your hot wallet. The engine re-quotes and re-checks risk before sending; it aborts if the price moved more than 3% against you.`))) return { ok: false, reason: 'cancelled: not confirmed in the AXIOM confirmation dialog' };
     }
     const res = await engineInvoke(ch, arg);
     if (ch === 'settings:set' && res && typeof res === 'object') applySystem(res.settings && typeof res.settings === 'object' ? res.settings : res);
@@ -848,7 +1037,7 @@ function runApp({ app, BrowserWindow, ipcMain, shell, safeStorage, Tray, Menu, N
     engine.hadRenderer = true;
     connectRenderer();
     for (const it of incidents) if (Date.now() - it.t < 10 * 60e3) sendRenderer('log', it);
-    if (engine.gaveUp) sendRenderer('boot', { step: 'engine-process', status: 'fail', detail: 'the engine is stopped after repeated crashes; restart AXON', t: Date.now() });
+    if (engine.gaveUp) sendRenderer('boot', { step: 'engine-process', status: 'fail', detail: 'the engine is stopped after repeated crashes; restart AXIOM', t: Date.now() });
     pushShell();   // every new document learns the engine process state, stopped included
   });
 
@@ -862,12 +1051,21 @@ function runApp({ app, BrowserWindow, ipcMain, shell, safeStorage, Tray, Menu, N
     log('info', `engine port connected (engine generation ${engine.readyGen}, document ${renderer.doc})`);
   }
 
+  // Live memecoin actions need a native confirmation that the renderer cannot click through.
+  async function confirmLive(what, detail) {
+    if (TEST) { log('warn', `live action refused: no confirmation dialog in a test run (${what})`); return false; }
+    const opts = { type: 'warning', buttons: ['Cancel', 'Confirm'], defaultId: 0, cancelId: 0, noLink: true, title: 'AXIOM: live trading', message: `Confirm: ${what}?`, detail };
+    const { response } = win && !win.isDestroyed() && win.isVisible() ? await dialog.showMessageBox(win, opts) : await dialog.showMessageBox(opts);
+    log('info', `live action ${response === 1 ? 'confirmed' : 'cancelled'}: ${what}`);
+    return response === 1;
+  }
+
   // Destructive engine actions need a native confirmation that the renderer cannot click through.
-  async function confirmDestructive(action) {
+  async function confirmDestructive(action, custom = null) {
     if (TEST) { log('warn', `${action} refused: no confirmation dialog in a test run`); return false; }
-    const opts = {
+    const opts = custom ? { type: 'warning', buttons: ['Cancel', custom.button], defaultId: 0, cancelId: 0, noLink: true, title: `AXIOM: ${action}`, message: custom.message, detail: custom.detail } : {
       type: 'warning', buttons: ['Cancel', 'Reset paper accounts'], defaultId: 0, cancelId: 0, noLink: true,
-      title: 'AXON: reset paper accounts', message: 'Reset every paper account?',
+      title: 'AXIOM: reset paper accounts', message: 'Reset every paper account?',
       detail: 'All paper positions are closed at current prices and every paper book restarts from the starting equity. The journal keeps the history. This cannot be undone.',
     };
     const { response } = win && !win.isDestroyed() && win.isVisible() ? await dialog.showMessageBox(win, opts) : await dialog.showMessageBox(opts);
@@ -931,7 +1129,7 @@ function runApp({ app, BrowserWindow, ipcMain, shell, safeStorage, Tray, Menu, N
     win = new BrowserWindow({
       width: wb.width, height: wb.height, minWidth: wb.minWidth, minHeight: wb.minHeight,
       ...(TEST ? { x: -4000, y: 40 } : {}),
-      frame: false, backgroundColor: '#02030a', show: false, title: 'AXON Terminal',
+      frame: false, backgroundColor: '#02030a', show: false, title: 'AXIOM Terminal',
       webPreferences: {
         preload: path.join(ROOT, 'preload.js'),
         contextIsolation: true, sandbox: true, nodeIntegration: false, nodeIntegrationInWorker: false,
@@ -981,7 +1179,7 @@ function runApp({ app, BrowserWindow, ipcMain, shell, safeStorage, Tray, Menu, N
       } else {
         incident('error', `window renderer stopped ${renderer.crashes.count()} times in 5 min (last: ${renderer.lastReason}); showing the error page`);
         onErrorPage = true;
-        notify('AXON display stopped', 'The window kept crashing and is no longer reloaded automatically. Use "Reload window" in the tray menu. The engine keeps running.');
+        notify('AXIOM display stopped', 'The window kept crashing and is no longer reloaded automatically. Use "Reload window" in the tray menu. The engine keeps running.');
         const html = errorPageHtml({ crashes: renderer.crashes.count(), windowMin: 5, reason: renderer.lastReason, engineState: engineState() });
         win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html)).catch((err) => log('error', `error page failed: ${err.message}`));
       }
@@ -994,7 +1192,7 @@ function runApp({ app, BrowserWindow, ipcMain, shell, safeStorage, Tray, Menu, N
       if (TEST || !sys.background || !tray) { quitting = true; app.quit(); return; }
       e.preventDefault();
       win.hide();
-      if (!toldTray) { toldTray = true; notify('AXON is still running', 'The paper desk keeps running in the system tray. Right-click the tray icon to quit.'); }
+      if (!toldTray) { toldTray = true; notify('AXIOM is still running', 'The paper desk keeps running in the system tray. Right-click the tray icon to quit.'); }
     });
     win.on('session-end', () => { log('info', 'Windows session ending'); quitting = true; app.quit(); });
     win.on('closed', () => { win = null; });
@@ -1048,40 +1246,40 @@ function runApp({ app, BrowserWindow, ipcMain, shell, safeStorage, Tray, Menu, N
   function refreshTray() {
     if (!tray) return;
     const line = deskLine();
-    tray.setToolTip(`AXON Terminal · ${line}`);
+    tray.setToolTip(`AXIOM Terminal · ${line}`);
     tray.setContextMenu(Menu.buildFromTemplate([
-      { label: 'Open AXON Terminal', click: showWindow },
+      { label: 'Open AXIOM Terminal', click: showWindow },
       { label: 'Reload window', click: () => { renderer.crashes = new RateWindow(3, 5 * 60e3); if (!win || win.isDestroyed()) createWindow(); else { loadApp(); showWindow(); } } },
       { type: 'separator' },
       { label: line, enabled: false },
       { label: risk.paused ? 'Resume desk' : 'Pause desk', enabled: engine.ready && risk.known, click: () => trayControl(risk.paused ? 'resume' : 'pause') },
       { label: 'Kill switch…', enabled: engine.ready, click: trayKill },
       { type: 'separator' },
-      { label: 'Quit AXON (stops the paper desk)', click: () => { quitting = true; app.quit(); } },
+      { label: 'Quit AXIOM (stops the paper desk)', click: () => { quitting = true; app.quit(); } },
     ]));
   }
 
   async function trayControl(action) {
     try {
       const r = await engineInvoke('engine:control', action);
-      if (r === false || (r && r.ok === false)) notify(`AXON: ${action} refused`, (r && r.reason) || 'the engine refused and gave no reason');
+      if (r === false || (r && r.ok === false)) notify(`AXIOM: ${action} refused`, (r && r.reason) || 'the engine refused and gave no reason');
       else log('info', `desk ${action} from the tray`);
-    } catch (e) { notify(`AXON: ${action} failed`, e.message); }
+    } catch (e) { notify(`AXIOM: ${action} failed`, e.message); }
   }
 
   async function trayKill() {
     const opts = {
       type: 'warning', buttons: ['Cancel', 'Trip kill switch'], defaultId: 0, cancelId: 0, noLink: true,
-      title: 'AXON kill switch', message: 'Trip the kill switch?',
-      detail: 'Every working paper order in every book is cancelled and new entries are blocked until you acknowledge and re-arm the switch in AXON.',
+      title: 'AXIOM kill switch', message: 'Trip the kill switch?',
+      detail: 'Every working paper order in every book is cancelled and new entries are blocked until you acknowledge and re-arm the switch in AXIOM.',
     };
     const { response } = win && !win.isDestroyed() && win.isVisible() ? await dialog.showMessageBox(win, opts) : await dialog.showMessageBox(opts);
     if (response !== 1) return;
     try {
       const r = await engineInvoke('risk:kill', { reason: 'manual: tray' });
-      if (r === false || (r && r.ok === false)) notify('AXON kill switch: refused', (r && r.reason) || 'the engine refused and gave no reason');
-      else notify('AXON kill switch tripped', `${r && Number.isFinite(r.cancelled) ? r.cancelled : 'Working'} orders cancelled. State: ${(r && r.state) || 'tripped'}.`);
-    } catch (e) { notify('AXON kill switch: FAILED', e.message); }
+      if (r === false || (r && r.ok === false)) notify('AXIOM kill switch: refused', (r && r.reason) || 'the engine refused and gave no reason');
+      else notify('AXIOM kill switch tripped', `${r && Number.isFinite(r.cancelled) ? r.cancelled : 'Working'} orders cancelled. State: ${(r && r.state) || 'tripped'}.`);
+    } catch (e) { notify('AXIOM kill switch: FAILED', e.message); }
   }
 
   // ------------------------------------------------------------ session hardening
@@ -1102,13 +1300,13 @@ function runApp({ app, BrowserWindow, ipcMain, shell, safeStorage, Tray, Menu, N
 
   app.whenReady().then(async () => {
     if (!(await lockDataFolder())) {
-      const msg = `Another AXON process is already using the data folder ${DATA_DIR}.`;
+      const msg = `Another AXIOM process is already using the data folder ${DATA_DIR}.`;
       log('error', msg);
-      if (!TEST) dialog.showErrorBox('AXON Terminal', msg);
+      if (!TEST) dialog.showErrorBox('AXIOM Terminal', msg);
       app.exit(0);
       return;
     }
-    log('info', `AXON shell starting (Electron ${process.versions.electron}, Node ${process.versions.node}, ${app.isPackaged ? 'packaged' : 'dev'}${TEST ? ', test run' : ''}); data folder ${DATA_DIR}`);
+    log('info', `AXIOM shell starting (Electron ${process.versions.electron}, Node ${process.versions.node}, ${app.isPackaged ? 'packaged' : 'dev'}${TEST ? ', test run' : ''}); data folder ${DATA_DIR}`);
     const { Store } = require('./engine/store');
     store = new Store(DATA_DIR, safeStorage, { log: (level, msg) => log(level, `store: ${msg}`) });
     store.onError = (name, e) => log('error', `store ${name}: ${e && e.message || e}`);
@@ -1119,7 +1317,7 @@ function runApp({ app, BrowserWindow, ipcMain, shell, safeStorage, Tray, Menu, N
     setInterval(sendIdle, 30e3).unref();
     powerMonitor.on('on-battery', sendIdle);
     powerMonitor.on('on-ac', sendIdle);
-  }).catch((e) => { log('error', `startup failed: ${e && e.stack || e}`); dialog.showErrorBox('AXON Terminal', `Startup failed: ${e && e.message || e}`); app.exit(1); });
+  }).catch((e) => { log('error', `startup failed: ${e && e.stack || e}`); dialog.showErrorBox('AXIOM Terminal', `Startup failed: ${e && e.message || e}`); app.exit(1); });
 
   // Orderly shutdown: the engine flushes every store and replies 'bye' (max 5 s).
   function stopEngine() {
@@ -1155,7 +1353,7 @@ function runApp({ app, BrowserWindow, ipcMain, shell, safeStorage, Tray, Menu, N
     log('info', 'quitting: stopping the engine');
     stopEngine().then((how) => {
       log('info', `engine stop: ${how}`);
-      for (const r of engine.queue.splice(0)) { clearTimeout(r.timer); r.reject(new Error('AXON is quitting')); }
+      for (const r of engine.queue.splice(0)) { clearTimeout(r.timer); r.reject(new Error('AXIOM is quitting')); }
       shutdownDone = true;
       app.quit();
     });

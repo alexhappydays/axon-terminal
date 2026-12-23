@@ -1,4 +1,4 @@
-// AXON chart indicators: pure functions, no DOM, no chart library.
+// AXIOM chart indicators: pure functions, no DOM, no chart library.
 //
 // Every function returns arrays aligned 1:1 with its input (same length); positions where the
 // indicator is not yet defined (warm-up) hold null. Nothing is extrapolated or back-filled.

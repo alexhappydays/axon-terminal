@@ -33,9 +33,9 @@ const log = (...a) => console.log(`[f2 ${new Date().toISOString().slice(11, 19)}
 protocol.registerSchemesAsPrivileged([{ scheme: 'axh', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 
 const CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data: https://app.hyperliquid.xyz; base-uri 'none'; form-action 'none'";
-const HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>AXON F2 views harness</title>
+const HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>AXIOM F2 views harness</title>
 <link rel="stylesheet" href="/renderer/styles.css"><link rel="stylesheet" href="/__h/shell.css"><link rel="stylesheet" href="/renderer/views/views.css"></head>
-<body><header id="bar"><b class="brand">AXON</b><nav id="nav"></nav><span id="clock"></span></header><main id="main"></main><div id="toasts"></div>
+<body><header id="bar"><b class="brand">AXIOM</b><nav id="nav"></nav><span id="clock"></span></header><main id="main"></main><div id="toasts"></div>
 <script type="module" src="/__h/boot.js"></script></body></html>`;
 // Minimal stand-in for the shell's top bar; the product shell (renderer/app.js) replaces it.
 const SHELL_CSS = `#bar{position:absolute;left:0;right:0;top:0;height:26px;display:flex;align-items:center;gap:10px;padding:0 8px;background:#0d0e11;border-bottom:1px solid #1c1f24}

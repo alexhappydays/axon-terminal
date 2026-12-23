@@ -2,9 +2,9 @@
 // Security master for US equities.
 //
 // - Identity: the internal instrument id is `us-eq:<Alpaca asset id>`. Alpaca's asset id is a UUID that
-//   stays with the security when its ticker changes, so a rename keeps the same AXON instrument, and a
+//   stays with the security when its ticker changes, so a rename keeps the same AXIOM instrument, and a
 //   ticker later reused by a different security gets a different id (the two are never merged).
-// - Ticker history: every symbol an instrument has carried, with the time AXON first and last saw it.
+// - Ticker history: every symbol an instrument has carried, with the time AXIOM first and last saw it.
 // - Issuer: SEC CIK joined by ticker from SEC's public company_tickers_exchange file (source recorded).
 //   Several share classes (GOOG, GOOGL) can share one CIK: issuer and share class are kept apart.
 // - Asset type: Alpaca does not flag ETFs, so ETF / leveraged-inverse labels come from the security name

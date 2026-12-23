@@ -1,7 +1,7 @@
-// Electron fuses for the packaged AXON executable (audit SEC-1).
+// Electron fuses for the packaged AXIOM executable (audit SEC-1).
 //
-//   node scripts/fuses.js <path to AXON Terminal.exe>          flip the fuses, then verify them
-//   node scripts/fuses.js <path to AXON Terminal.exe> --check  only read and verify
+//   node scripts/fuses.js <path to AXIOM Terminal.exe>          flip the fuses, then verify them
+//   node scripts/fuses.js <path to AXIOM Terminal.exe> --check  only read and verify
 //
 // RunAsNode off            ELECTRON_RUN_AS_NODE=1 can no longer turn the exe into a Node runtime
 // NodeOptions env off      NODE_OPTIONS cannot inject code or flags

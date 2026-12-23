@@ -1,6 +1,6 @@
 // EQUITIES (STOCKS mode): US market overview, company research from SEC EDGAR, the stock paper desk and the
 // data-source health page. Every number comes from an engine channel with its source and time; anything
-// AXON has no licensed source for says so instead of showing a stand-in.
+// AXIOM has no licensed source for says so instead of showing a stand-in.
 import { h, mountKids, setText, fmtPx, fmtNum, fmtBig, fmtAge, fmtDate, fmtDateTime, registerView, uiGet, uiSet, perFrame, showView, toast, select } from '../ui/core.js';
 import { buildStocks, pollStocks, renderStocks } from './stocks.js';
 
@@ -46,7 +46,7 @@ function renderMkt() {
       h('div.vstat', h('span', 'Feed'), h('b', st.configured ? `Alpaca ${String(st.venue?.feed || 'iex').toUpperCase()}` : 'No keys'), h('small', st.configured ? (st.venue?.live ? 'stream authenticated' : st.venue?.error || 'connecting') : 'add Alpaca keys in Settings')),
       h('div.vstat', h('span', 'Instruments'), h('b', fmtNum(st.secmaster?.total || 0, 0)), h('small', `${fmtNum(st.secmaster?.withCik || 0, 0)} linked to an SEC CIK`)),
       h('div.vstat', h('span', 'Automatic trading'), h('b.mut', 'OFF'), h('small', 'no stock strategy has passed a retest'))),
-    h('div.rs-note', 'Session times follow AXON\'s NYSE calendar (holidays, early closes, daylight saving). Pre-market and after-hours exist but AXON\'s paper desk fills only in the regular session. Trading halts are not tracked yet.'));
+    h('div.rs-note', 'Session times follow AXIOM\'s NYSE calendar (holidays, early closes, daylight saving). Pre-market and after-hours exist but AXIOM\'s paper desk fills only in the regular session. Trading halts are not tracked yet.'));
   const c = st.context || {};
   setText(E.bench.meta, c.t ? `${c.src || ''} · updated ${fmtAge(c.t)} ago` : '');
   mountKids(E.bench.body,
@@ -54,12 +54,12 @@ function renderMkt() {
     h('table.vt', h('thead', h('tr', h('th', 'Proxy'), h('th.l', 'Tracks'), h('th', 'Last'), h('th', 'Prev close'), h('th', 'Change'), h('th', 'Trade time'))),
       h('tbody', (c.rows || []).map((r) => h('tr', symCell(r.sym), h('td.l.mut', r.label), h('td.num', r.p != null ? fmtPx(r.p) : 'N/A'), h('td.num.mut', r.prevClose != null ? fmtPx(r.prevClose) : 'N/A'),
         h(`td.num.${cls(r.change)}`, r.change != null ? `${arrow(r.change)}${sign(r.change)}%` : 'N/A'), h('td.mut', r.t ? fmtDateTime(r.t) : 'N/A'))))),
-    h('div.rs-note', 'Index levels (S&P 500, Nasdaq-100, Dow, Russell 2000, VIX) are licensed data AXON does not have, so these are ETFs that track them, labelled as proxies. Prices are the last IEX trade, which can lag the consolidated market on a quiet day. Change is against the previous regular-session close.'));
+    h('div.rs-note', 'Index levels (S&P 500, Nasdaq-100, Dow, Russell 2000, VIX) are licensed data AXIOM does not have, so these are ETFs that track them, labelled as proxies. Prices are the last IEX trade, which can lag the consolidated market on a quiet day. Change is against the previous regular-session close.'));
   const sc = st.screener || {};
   const mv = sc.movers;
   const moverTable = (rows) => h('table.vt', h('thead', h('tr', h('th', 'Symbol'), h('th', 'Price'), h('th', 'Change'), h('th', '%'))),
     h('tbody', rows && rows.length ? rows.map((r) => h('tr', symCell(r.sym), h('td.num', r.p != null ? fmtPx(r.p) : 'N/A'), h(`td.num.${cls(r.change)}`, sign(r.change)), h(`td.num.${cls(r.pct)}`, r.pct != null ? `${arrow(r.pct)}${sign(r.pct)}%` : 'N/A'))) : [h('tr', h('td.mut', { colSpan: 4 }, sc.error ? `Unavailable: ${sc.error}` : 'Loading…'))]));
-  for (const [pnl, rows] of [[E.gain, mv?.gainers], [E.lose, mv?.losers]]) { mountKids(pnl.body, moverTable(rows), h('div.rs-note', 'Computed by Alpaca\'s screener across US stocks, not by AXON; includes very low-priced shares. Research list only, not trade signals.')); setText(pnl.meta, mv?.t ? `Alpaca · as of ${fmtDateTime(mv.t)}` : ''); }
+  for (const [pnl, rows] of [[E.gain, mv?.gainers], [E.lose, mv?.losers]]) { mountKids(pnl.body, moverTable(rows), h('div.rs-note', 'Computed by Alpaca\'s screener across US stocks, not by AXIOM; includes very low-priced shares. Research list only, not trade signals.')); setText(pnl.meta, mv?.t ? `Alpaca · as of ${fmtDateTime(mv.t)}` : ''); }
   const ac = sc.active;
   setText(E.act.meta, ac?.t ? `Alpaca · as of ${fmtDateTime(ac.t)}` : '');
   mountKids(E.act.body, h('table.vt', h('thead', h('tr', h('th', 'Symbol'), h('th', 'Volume'), h('th', 'Trades'))),
@@ -128,7 +128,7 @@ function renderCo() {
     h('table.vt.eq-kv', h('tbody',
       kv('SEC CIK', String(d.cik)), kv('Industry (SIC)', d.sic ? `${d.sic} · ${d.sicDescription || ''}` : 'N/A'), kv('Tickers', (d.tickers || []).join(', ') || 'N/A'), kv('Exchanges', (d.exchanges || []).join(', ') || 'N/A'),
       kv('Fiscal year end', d.fiscalYearEnd ? `${d.fiscalYearEnd.slice(0, 2)}-${d.fiscalYearEnd.slice(2)}` : 'N/A'), kv('Incorporated', d.stateOfIncorporation || 'N/A'), kv('Filer category', d.category || 'N/A'),
-      kv('Security type', ins ? `${ins.assetType} (${ins.typeSource})` : 'not in the Alpaca listing'), kv('AXON instrument id', ins?.id || 'N/A'),
+      kv('Security type', ins ? `${ins.assetType} (${ins.typeSource})` : 'not in the Alpaca listing'), kv('AXIOM instrument id', ins?.id || 'N/A'),
       d.formerNames?.length ? kv('Former names', d.formerNames.map((f) => f.name || f).join('; ')) : null)),
     h('div.st-acts', h('button.vbtn', { type: 'button', onclick: () => { select(C.sym, `us:${C.sym}`); showView('terminal'); } }, 'Open chart'), h('button.vbtn', { type: 'button', onclick: () => { setTab('paper'); } }, 'Paper ticket'),
       h('button.vbtn', { type: 'button', onclick: () => call('open:external', `https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${d.cik}`).catch((e) => toast(e.message, 'error')) }, 'EDGAR page'))));
@@ -149,9 +149,9 @@ function renderCo() {
     mountKids(E.fin.body,
       (f.notes || []).map((n) => h('div.rs-note.warn', n)),
       h('table.vt', h('thead', h('tr', h('th', per === 'annual' ? 'Fiscal year ending' : 'Quarter ending'), ...ends.map((e) => h('th', e)), h('th', 'TTM'))),
-        h('tbody', ROWS.map(([k, label, kind, der]) => h('tr', h('td.l', { title: der ? 'computed by AXON from reported facts' : (f.concepts?.[k]?.tag ? `XBRL ${f.concepts[k].tag}` : '') }, label, der ? h('span.dim', ' (calc)') : null), ...ends.map((e) => cellFor(k, der, kind, e)),
+        h('tbody', ROWS.map(([k, label, kind, der]) => h('tr', h('td.l', { title: der ? 'computed by AXIOM from reported facts' : (f.concepts?.[k]?.tag ? `XBRL ${f.concepts[k].tag}` : '') }, label, der ? h('span.dim', ' (calc)') : null), ...ends.map((e) => cellFor(k, der, kind, e)),
           ['epsDiluted', 'cash', 'longTermDebt', 'equity', 'dilutedShares'].includes(k) ? h('td.num.dim', '—') : ttm(k, kind))))),
-      h('div.rs-note', 'As reported in XBRL filings (US GAAP, USD). * = a fourth quarter derived as full year minus three reported quarters. ʳ = restated later (hover for the first reported value). N/A = not reported for that period; never filled in. TTM uses four contiguous discrete quarters only. Hover a value for its XBRL tag, form and accession number. No analyst estimates: those are licensed data AXON does not have.'));
+      h('div.rs-note', 'As reported in XBRL filings (US GAAP, USD). * = a fourth quarter derived as full year minus three reported quarters. ʳ = restated later (hover for the first reported value). N/A = not reported for that period; never filled in. TTM uses four contiguous discrete quarters only. Hover a value for its XBRL tag, form and accession number. No analyst estimates: those are licensed data AXIOM does not have.'));
   }
   // filings
   const fl = C.filings?.data;

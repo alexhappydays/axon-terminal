@@ -22,6 +22,48 @@ export function buildStocks(pane, onChange) {
   pane.append(bar, watch.el, ticket.el, book.el);
   S.els = { barBody, watch, ticket, book };
   buildTicket();
+  buildWatchEditor();
+}
+
+// Watchlist editing lives in elements built ONCE. The panel refreshes every few seconds; rebuilding the
+// inputs on each refresh used to wipe what was being typed and drop focus, so nothing could be saved.
+export function normalizeList(text) { return [...new Set(String(text || '').toUpperCase().split(/[\s,;]+/).filter(Boolean))]; }
+export function addToList(list, text) { return normalizeList([...list, ...normalizeList(text)].join(' ')); }
+export function removeFromList(list, sym) { return list.filter((s) => s !== sym); }
+async function saveWatch(list, okMsg) {
+  try {
+    const r = await call('stocks:watchlist', { list });
+    if (!r.ok) { toast(r.reason, 'error'); return false; }
+    if (okMsg) toast(okMsg, 'info', 2500);
+    return true;
+  } catch (err) { toast(err.message, 'error'); return false; } finally { pollStocks(); }
+}
+function current() { return (S.st && S.st.watchlist ? S.st.watchlist.map((r) => r.sym) : []); }
+function buildWatchEditor() {
+  const E = S.els;
+  E.watchMsg = h('div');
+  E.watchTable = h('div');
+  E.addIn = h('input', { type: 'text', placeholder: 'Add ticker, e.g. TSLA', spellcheck: 'false', style: 'width:220px' });
+  const add = async () => {
+    const add = normalizeList(E.addIn.value);
+    if (!add.length) return;
+    const next = addToList(current(), add.join(' '));
+    if (await saveWatch(next, `Added ${add.join(', ')} to the watchlist`)) E.addIn.value = '';
+  };
+  E.addIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') add(); });
+  E.addBtn = h('button.vbtn.pri', { type: 'button', onclick: add }, '+ Add');
+  E.wlIn = h('input', { type: 'text', spellcheck: 'false', style: 'width:100%' });
+  E.wlIn.addEventListener('input', () => { E.wlIn.dataset.dirty = '1'; });
+  E.wlIn.addEventListener('keydown', async (e) => {
+    if (e.key !== 'Enter') return;
+    if (await saveWatch(normalizeList(E.wlIn.value), 'Watchlist saved')) delete E.wlIn.dataset.dirty;
+  });
+  E.wlIn.addEventListener('blur', () => { delete E.wlIn.dataset.dirty; });
+  E.watchEditor = h('div.st-wedit',
+    h('div.st-wadd', E.addIn, E.addBtn, h('span.mut', `up to 30 stocks (free-plan live limit)`)),
+    h('div.rs-note', 'Or edit the whole list (space or comma separated) and press Enter:'), E.wlIn,
+    h('div.rs-note', 'Change is against the previous close. On the free plan live prices come from the IEX exchange only, so they can lag the full market on quiet stocks. Trades do not say which side was the aggressor.'));
+  mountKids(E.watch.body, E.watchMsg, E.watchTable, E.watchEditor);
 }
 export async function pollStocks() {
   try { S.st = await call('stocks:status'); S.err = null; } catch (e) { S.err = e.message; }
@@ -65,7 +107,7 @@ async function submit() {
 export function renderStocks() {
   const E = S.els, st = S.st;
   if (!E) return;
-  if (!st) { mountKids(E.watch.body, h('div.vempty', S.err || 'Loading…')); return; }
+  if (!st) { mountKids(E.watchMsg, h('div.vempty', S.err || 'Loading…')); mountKids(E.watchTable); E.watchEditor.hidden = true; return; }
   const ses = st.session;
   const sesText = ses.state === 'open' ? `Market open${ses.early ? ` (early close: ${ses.early})` : ''} · closes in ${until(ses.closeMs)}` : `Market ${ses.state === 'closed' ? 'closed' : ses.reason} (${ses.reason})${ses.nextOpenMs ? ` · opens in ${until(ses.nextOpenMs)}, ${fmtDateTime(ses.nextOpenMs)}` : ''}`;
   const v = st.venue || {};
@@ -75,26 +117,25 @@ export function renderStocks() {
     h('span.mut', st.configured ? `Alpaca ${String(v.feed || 'iex').toUpperCase()} ${v.live ? 'connected' : 'connecting…'}${v.error ? ` · ${v.error}` : ''}${st.listing.ok ? ` · ${fmtNum(st.listing.count, 0)} stocks listed` : st.listing.error ? ` · list failed: ${st.listing.error}` : ''}` : ''),
     h('span.mut', 'Automatic trading: off for stocks'));
   if (!st.configured) {
-    mountKids(E.watch.body,
+    mountKids(E.watchMsg,
       h('div.rs-note.warn', 'No Alpaca keys yet. Stock prices come from Alpaca\'s free market-data plan: create a free account at alpaca.markets, make an API key pair (paper trading keys are fine), and enter both in Settings › API keys.'),
       h('button.vbtn', { type: 'button', onclick: () => showView('settings') }, 'Open Settings'),
       h('div.rs-note', 'Until then no stock prices are shown and the stock ticket cannot fill.'));
+    mountKids(E.watchTable);
+    E.watchEditor.hidden = true;
   } else {
-    const wlIn = h('input', { type: 'text', value: st.watchlist.map((r) => r.sym).join(' '), spellcheck: 'false', style: 'width:100%' });
-    wlIn.addEventListener('keydown', async (e) => {
-      if (e.key !== 'Enter') return;
-      try { const r = await call('stocks:watchlist', { list: wlIn.value.split(/[\s,]+/).filter(Boolean) }); if (!r.ok) toast(r.reason, 'error'); } catch (err) { toast(err.message, 'error'); }
-      pollStocks();
-    });
-    mountKids(E.watch.body,
+    mountKids(E.watchMsg);
+    E.watchEditor.hidden = false;
+    // Only refresh the bulk box when it is not being edited.
+    if (document.activeElement !== E.wlIn && !E.wlIn.dataset.dirty) E.wlIn.value = st.watchlist.map((r) => r.sym).join(' ');
+    mountKids(E.watchTable,
       h('table.vt', h('thead', h('tr', h('th', 'Symbol'), h('th', 'Last'), h('th', 'Change'), h('th', 'Bid'), h('th', 'Ask'), h('th', 'Age'), h('th', 'Short'), h('th', ''))),
-        h('tbody', st.watchlist.map((r) => h('tr',
+        h('tbody', st.watchlist.length ? st.watchlist.map((r) => h('tr',
           h('td.sym', { title: r.name || '' }, r.sym), h('td.num', r.p != null ? fmtPx(r.p) : '—'), h(`td.num.${cls(r.change)}`, r.change != null ? `${sign(r.change)}%` : '—'),
           h('td.num.mut', r.bid != null ? fmtPx(r.bid) : '—'), h('td.num.mut', r.ask != null ? fmtPx(r.ask) : '—'), h('td.num.mut', r.t ? fmtAge(r.t) : '—'),
           h('td.mut', r.shortable == null ? '?' : r.shortable ? (r.easyToBorrow ? 'yes' : 'hard') : 'no'),
-          h('td', h('button.vbtn', { type: 'button', onclick: () => { S.t.sym = r.sym; S.els.symIn.value = r.sym; } }, 'Ticket'), ' ', h('button.vbtn', { type: 'button', onclick: () => { select(r.sym, `us:${r.sym}`); showView('terminal'); } }, 'Chart')))))),
-      h('div.rs-note', 'Edit the list (up to 30, the free plan\'s live limit) and press Enter:'), wlIn,
-      h('div.rs-note', 'Change is against the previous close. On the free plan live prices come from the IEX exchange only, so they can lag the full market on quiet stocks. Trades do not say which side was the aggressor.'));
+          h('td', h('button.vbtn', { type: 'button', onclick: () => { S.t.sym = r.sym; S.els.symIn.value = r.sym; } }, 'Ticket'), ' ', h('button.vbtn', { type: 'button', onclick: () => { select(r.sym, `us:${r.sym}`); showView('terminal'); } }, 'Chart'), ' ',
+            h('button.vbtn.bad', { type: 'button', title: `Remove ${r.sym} from the watchlist`, 'aria-label': `Remove ${r.sym}`, onclick: () => saveWatch(removeFromList(current(), r.sym), `Removed ${r.sym}`) }, '×')))) : [h('tr', h('td.mut', { colSpan: 8 }, 'Watchlist is empty. Add a ticker below.'))])));
   }
   const b = st.book;
   mountKids(E.book.body,

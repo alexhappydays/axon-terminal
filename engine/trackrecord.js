@@ -63,7 +63,8 @@ function recordFor(id, label, book, { now = Date.now(), mids = {}, gate = GATE }
 function trackRecord(books, defs, opts = {}) {
   const now = opts.now ?? Date.now();
   const rows = [];
-  for (const [id, , label] of defs) if (books[id]) rows.push(recordFor(id, label, books[id], { ...opts, now }));
+  // opts.gates: { bookId: gate } overrides for one book (the news trader uses a shorter record, by the owner's choice).
+  for (const [id, , label] of defs) if (books[id]) rows.push(recordFor(id, label, books[id], { ...opts, now, gate: (opts.gates && opts.gates[id]) || opts.gate || GATE }));
   return { asOf: now, gate: { ...(opts.gate || GATE) }, rows, passing: rows.filter((r) => r.gate.pass).map((r) => r.id) };
 }
 

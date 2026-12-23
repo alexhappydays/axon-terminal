@@ -1,6 +1,6 @@
-# AXON 2.0 equities: implementation ledger
+# AXIOM 2.0 equities: implementation ledger
 
-The source of truth for progress on the AXON 2.0 multi-asset directive (`AXON_2_0_Stocks_Multi_Asset_Master_Prompt.md`).
+The source of truth for progress on the AXIOM 2.0 multi-asset directive (`AXON_2_0_Stocks_Multi_Asset_Master_Prompt.md`).
 Each item has one status:
 
 - **DONE**: built and tested in this repo.
@@ -22,7 +22,7 @@ Nothing marked DONE was claimed without a test run. "Verified live" means it was
 
 ### Baseline
 
-734/734 tests passed before any AXON 2.0 change.
+734/734 tests passed before any AXIOM 2.0 change.
 
 ### Crypto systems preserved
 
