@@ -466,3 +466,14 @@ div.ovn-spark { height: auto; padding: 10px 8px; font: 10.5px var(--v-mono); }
 .tr-votes i.up { background: var(--v-up); } .tr-votes i.dn { background: var(--v-dn); } .tr-votes i.flat { background: var(--v-line2); }
 .tr-setblock + .tr-setblock { border-top: 1px solid var(--v-line); }
 .tr-setblock .mm-params input[type=checkbox] { justify-self: start; }
+
+/* ---------- SNIPER ---------- */
+.sn-grid { grid-template-columns: minmax(520px, 1fr) minmax(520px, 1fr); grid-template-rows: auto auto auto auto minmax(0, 1fr);
+  grid-template-areas: "st st" "tg set" "live pos" "feed feed" "done done"; }
+.sn-stats { grid-area: st; } .sn-tg { grid-area: tg; } .sn-set { grid-area: set; } .sn-live { grid-area: live; } .sn-pos { grid-area: pos; } .sn-feed { grid-area: feed; } .sn-done { grid-area: done; }
+.sn-tgstate, .sn-livestate { padding: 6px 10px; font: 11px var(--v-mono); display: grid; gap: 3px; }
+.sn-actions { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 10px; align-items: center; }
+.sn-chlist { display: grid; gap: 2px; padding: 4px 10px 8px; max-height: 220px; overflow: auto; font: 11px var(--v-mono); }
+.sn-ch { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; padding: 2px 0; cursor: pointer; }
+.sn-grid .mm-params input[type=checkbox] { justify-self: start; }
+.sn-grid .mm-params [hidden], .sn-grid [hidden] { display: none !important; }

@@ -18,6 +18,7 @@
     "@noble/hashes": "^2.5.0",
     "fast-xml-parser": "^5.12.1",
     "lightweight-charts": "^5.3.0",
+    "telegram": "2.26.22",
     "ws": "^8.23.1"
   },
   "devDependencies": {

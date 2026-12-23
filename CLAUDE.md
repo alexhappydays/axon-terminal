@@ -16,6 +16,12 @@ Lessons from bugs already found in this codebase. Each has a regression test.
 - **The adaptive layer (`engine/solana/adaptive.js`) may only tighten, or relax momentum thresholds**: never pair age, the survivor filter, liquidity floors or safety checks. Test: `test/meme-v3.test.js`.
 - Live stays behind `engine/solana/livegate.js`; nothing an agent or the renderer sends can approve a live entry (`by` must be `'user'`, plus the native confirmation in `main.js`).
 
+## Callout sniper (engine/solana/callouts.js, telegram.js)
+- **A Telegram post is untrusted**: only a Solana address is read from it; nothing in a post can change a setting, size or limit. Posts naming more than one token are skipped.
+- **Live buys only inside a session the user armed** (`snipe:arm` + native confirm in `main.js`): per-trade size <= `HARD_CAP_SOL`, budget <= 10 SOL, 1-50 buys, 12 h. The session is memory-only: restart, kill switch, wallet change, paper switch or a used budget disarm it. The headless runner cannot arm. Test: `test/snipe.test.js`.
+- The Telegram session is a login to the user's account: engine -> main only (`savesecret`), stored with safeStorage; `keys:set` from the window may only clear it. Never send it to the renderer, logs or audit.
+- Same live rules as the desk: never re-send an unknown swap (reconcile from the token balance); one sell path per position (`exiting` lock); a feed error is not evidence about a token.
+
 ## Stock swing desk (engine/stocks/swing)
 - **One sell path per position.** A filled stop cancels a pending exit and vice versa (`reconcile`), and swing paper books are `longOnly` (a sell larger than the shares held is rejected). Test: `test/swing.test.js`.
 - **Orders only for the open.** A scan during market hours is a preview; buys not filled 30 min after the open are cancelled, never chased.

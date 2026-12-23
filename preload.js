@@ -27,6 +27,8 @@ const CHANNELS = Object.freeze([
   'newstrade:status', 'newstrade:config', 'newstrade:approve', 'hl:validate', 'hl:status',
   'overnight:status', 'overnight:config', 'overnight:approve', 'ibkr:status', 'ibkr:validate',
   'trend:status', 'trend:config',
+  'snipe:status', 'snipe:config', 'snipe:arm', 'snipe:disarm', 'snipe:sell', 'snipe:flatten',
+  'tg:code', 'tg:verify', 'tg:channels', 'tg:connect', 'tg:logout',
   'swing:status', 'swing:config', 'swing:scan', 'swing:approve', 'swing:flatten', 'swing:reset', 'swing:t212',
   'open:external', 'win',
 ]);

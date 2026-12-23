@@ -59,12 +59,14 @@ const CHANNELS = Object.freeze([
   'newstrade:status', 'newstrade:config', 'newstrade:approve', 'hl:validate', 'hl:status',
   'overnight:status', 'overnight:config', 'overnight:approve', 'ibkr:status', 'ibkr:validate',
   'trend:status', 'trend:config',
+  'snipe:status', 'snipe:config', 'snipe:arm', 'snipe:disarm', 'snipe:sell', 'snipe:flatten',
+  'tg:code', 'tg:verify', 'tg:channels', 'tg:connect', 'tg:logout',
   'swing:status', 'swing:config', 'swing:scan', 'swing:approve', 'swing:flatten', 'swing:reset', 'swing:t212',
   'open:external', 'win',
 ]);
 // Channels main answers itself; everything else goes to the engine.
 const MAIN_CHANNELS = Object.freeze(['keys:set', 'win', 'open:external']);
-const SECRET_NAMES = Object.freeze(['anthropic', 'x', 'cryptopanic', 'telegram', 'discord', 'databento', 'alpacaKey', 'alpacaSecret', 'secContact', 'solRpc', 'jupiter', 'solWallet', 't212Key', 't212Secret', 'hlAgentKey', 'hlAgentKeyTestnet']);
+const SECRET_NAMES = Object.freeze(['anthropic', 'x', 'cryptopanic', 'telegram', 'discord', 'databento', 'alpacaKey', 'alpacaSecret', 'secContact', 'solRpc', 'jupiter', 'solWallet', 't212Key', 't212Secret', 'hlAgentKey', 'hlAgentKeyTestnet', 'tgApiId', 'tgApiHash', 'tgSession']);
 
 const KB = 1024;
 const MAX_ARG_BYTES = 64 * KB;          // default cap on one invoke argument (JSON size)
@@ -265,6 +267,10 @@ const VALIDATORS = {
     else if (/[\x00-\x1f\x7f\s]/.test(value)) fail('value contains spaces or control characters');
     if (value && name === 'discord' && !/^https:\/\/(discord\.com|discordapp\.com|ptb\.discord\.com|canary\.discord\.com)\/api\/webhooks\/\d+\/[\w-]+$/.test(value)) fail('a Discord webhook URL looks like https://discord.com/api/webhooks/<id>/<token>');
     if (value && name === 'telegram' && !/^\d{5,}:[\w-]{30,}$/.test(value)) fail('a Telegram bot token looks like 123456789:AA… (from BotFather)');
+    if (value && name === 'tgApiId' && !/^\d{3,12}$/.test(value)) fail('a Telegram API id is a number (my.telegram.org › API development tools)');
+    if (value && name === 'tgApiHash' && !/^[0-9a-f]{32}$/.test(value)) fail('a Telegram API hash is 32 characters, 0-9 and a-f (my.telegram.org › API development tools)');
+    // The login session is created by the engine after you sign in; from the window it can only be removed.
+    if (value && name === 'tgSession') fail('the Telegram session is created by logging in on the SNIPER screen');
     if (value && name === 'solRpc' && !/^https:\/\/[A-Za-z0-9.-]+(:\d{1,5})?(\/[\x21-\x7e]*)?$/.test(value)) fail('a Solana RPC URL starts with https:// (for example a Helius or QuickNode mainnet URL)');
     if (value && name === 'jupiter' && !/^[\w-]{8,200}$/.test(value)) fail('a Jupiter API key is letters, digits, - and _ (from portal.jup.ag)');
     if (value && (name === 't212Key' || name === 't212Secret') && !/^[\x21-\x7e]{10,200}$/.test(value)) fail('a Trading 212 API key or secret is the text shown once when you create the key (Settings › API in the Trading 212 app)');
@@ -303,6 +309,31 @@ const VALIDATORS = {
   'liq:watch': (a) => { if (a == null) return null; a = obj(a, 'liq:watch'); return a.key == null ? { key: null } : clean({ key: mkey(a.key), res: a.res == null ? undefined : str(a.res, 'res', { max: 6, re: /^(fine|coarse)$/ }) }); },
   'liq:heatmap': (a) => { a = obj(a, 'liq:heatmap'); return clean({ key: mkey(a.key), since: optNum(a.since, 'since', { min: 0, int: true }) }); },
   'trend:status': (a) => none(a, 'trend:status'),
+  'snipe:status': (a) => none(a, 'snipe:status'),
+  'snipe:disarm': (a) => none(a, 'snipe:disarm'),
+  'tg:channels': (a) => none(a, 'tg:channels'),
+  'tg:connect': (a) => none(a, 'tg:connect'),
+  'tg:logout': (a) => none(a, 'tg:logout'),
+  'snipe:arm': (a) => { a = obj(a, 'snipe:arm'); return { budgetSol: num(a.budgetSol, 'budgetSol', { min: 0.005, max: 10 }), maxTrades: num(a.maxTrades, 'maxTrades', { min: 1, max: 50, int: true }) }; },
+  'snipe:sell': (a) => { a = obj(a, 'snipe:sell'); return { id: str(a.id, 'id', { max: 64, re: /^[0-9a-f-]{36}$/ }) }; },
+  'snipe:flatten': (a) => { a = obj(a, 'snipe:flatten'); return { env: oneOf(a.env, 'env', ['paper', 'live']) }; },
+  'tg:code': (a) => { a = obj(a, 'tg:code'); return { phone: str(a.phone, 'phone', { max: 16, re: /^\+\d{7,15}$/ }) }; },
+  'tg:verify': (a) => { a = obj(a, 'tg:verify'); return clean({ code: str(a.code, 'code', { max: 8, re: /^\d{4,8}$/ }), password: a.password == null || a.password === '' ? undefined : str(a.password, 'password', { max: 256 }) }); },
+  'snipe:config': (a) => {
+    a = obj(a, 'snipe:config');
+    const NUM = { sizeSol: [0.005, 1], tpPct: [5, 2000], slPct: [3, 90], partialPct: [0, 100], trailPct: [5, 80], maxOpen: [1, 5], maxAgeSec: [10, 600], slippageBps: [50, 2500], maxTop10Pct: [10, 100], maxRoundTripLossPct: [1, 30], maxImpactPct: [0.5, 20], pollSec: [2, 30] };
+    const out = {};
+    for (const [k, v] of Object.entries(a)) {
+      if (NUM[k]) out[k] = num(v, k, { min: NUM[k][0], max: NUM[k][1] });
+      else if (k === 'enabled' || k === 'requireMintRevoked' || k === 'requireFreezeRevoked') { if (typeof v !== 'boolean') fail(`${k} must be true or false`); out[k] = v; }
+      else if (k === 'env') out.env = oneOf(v, 'env', ['paper', 'live']);
+      else if (k === 'channels') {
+        if (!Array.isArray(v) || v.length > 20) fail('channels must be a list of up to 20');
+        out.channels = v.map((c) => { c = obj(c, 'channel'); return { id: str(String(c.id), 'channel id', { max: 21, re: /^-?\d{1,20}$/ }), title: typeof c.title === 'string' ? c.title.slice(0, 64) : '' }; });
+      } else fail(`snipe:config: unknown setting ${String(k).slice(0, 30)}`);
+    }
+    return out;
+  },
   'trend:config': (a) => {
     a = obj(a, 'trend:config');
     const out = {};
@@ -503,6 +534,7 @@ function invokeTimeoutMs(ch) {
   if (ch === 'chart:history' || ch === 'funding:history' || ch === 'perf:query' || ch === 'memory:search' || ch === 'research:result') return 120e3;
   if (ch === 'state:get' || ch === 'exec:flatten' || ch === 'risk:kill' || ch === 'meme:approve' || ch === 'meme:selftest' || ch === 'newstrade:approve' || ch === 'hl:validate' || ch === 'overnight:approve' || ch === 'ibkr:validate' || ch === 'ibkr:status') return 90e3;
   if (ch === 'meme:flatten') return 180e3;
+  if (ch === 'snipe:flatten' || ch === 'snipe:sell' || ch === 'snipe:arm' || ch === 'tg:code' || ch === 'tg:verify' || ch === 'tg:connect' || ch === 'tg:channels') return 120e3;
   return 45e3;
 }
 
@@ -816,6 +848,11 @@ function runApp({ app, BrowserWindow, ipcMain, shell, safeStorage, Tray, Menu, N
       }
       case 'evt': return onEngineEvt(m.type, m.data);
       case 'notify': return notify(m.title, m.body);
+      case 'savesecret': {
+        // Only the Telegram login session, created by the engine after you sign in.
+        if (m.name !== 'tgSession' || typeof m.value !== 'string' || m.value.length > 4096) { log('warn', 'engine sent an unexpected secret; ignored'); return; }
+        return setKey({ name: 'tgSession', value: m.value }).catch((e) => incident('error', `Telegram session could not be saved: ${e.message}`));
+      }
       case 'log': return log(['error', 'warn', 'info', 'debug'].includes(m.level) ? m.level : 'info', String(m.msg ?? ''), 'engine');
       case 'fatal': {
         incident('error', `engine reported a fatal error: ${m.error}`);
@@ -955,6 +992,16 @@ function runApp({ app, BrowserWindow, ipcMain, shell, safeStorage, Tray, Menu, N
       if (CONFIRM_ACTIONS.includes(action) && !(await confirmDestructive(action))) return { ok: false, reason: `${action} cancelled: not confirmed in the AXIOM confirmation dialog` };
     }
     if (ch === 'swing:reset' && !(await confirmDestructive(`reset the ${arg.book.toUpperCase()} swing book`, { button: 'Reset this book', message: `Reset the ${arg.book.toUpperCase()} stock swing book?`, detail: 'Its paper positions, orders and trade history are deleted and it restarts from its configured capital. The other book is not touched. This cannot be undone.' }))) return { ok: false, reason: 'cancelled: not confirmed in the AXIOM confirmation dialog' };
+    if (ch === 'snipe:arm') {
+      // Arming is the consent for automatic live buys: confirmed natively with the exact limits, never by the renderer alone.
+      let st = null;
+      try { st = await engineInvoke('snipe:status'); } catch { /* shown as unknown */ }
+      const size = st && st.cfg ? st.cfg.sizeSol : null, tp = st && st.cfg ? st.cfg.tpPct : null, sl = st && st.cfg ? st.cfg.slPct : null;
+      const chans = st && st.cfg && Array.isArray(st.cfg.channels) ? st.cfg.channels.map((c) => c.title || c.id).join(', ').slice(0, 200) : 'unknown';
+      if (!(await confirmLive(`ARM the callout sniper with real SOL: up to ${arg.maxTrades} buys, ${arg.budgetSol} SOL in total`,
+        `Every new token address posted in: ${chans}\nwill be bought automatically with ${size == null ? '?' : size} SOL from your hot wallet, with no further click, after the safety checks pass. Sells run automatically (take profit ${tp == null ? '?' : tp}%, stop loss ${sl == null ? '?' : sl}%). Callout tokens are extremely risky: many go to zero within minutes, and the channel owner may be selling into your buy. The session ends after 12 hours, when the budget or trade count is used, on restart or with the kill switch.`)))
+        return { ok: false, reason: 'cancelled: not confirmed in the AXIOM confirmation dialog' };
+    }
     if (ch === 'meme:config' && (arg.env === 'live' || arg.liveAuthorized === true) && !(await confirmLive(arg.env === 'live' ? 'switch the memecoin desk to LIVE trading' : 'authorize live memecoin trading', arg.env === 'live' ? 'Entries still need your approval one by one; exits run automatically. Real SOL from your hot wallet is at risk.' : 'This alone sends no order. Live still needs the paper track record, a cap, a funded wallet and the swap self-test.'))) return { ok: false, reason: 'cancelled: not confirmed in the AXIOM confirmation dialog' };
     if (ch === 'newstrade:config' && arg.mode === 'live' && !(await confirmLive('switch the news trader to LIVE (Hyperliquid mainnet)', 'Each live trade still needs your approval in a dialog like this one. Live only unlocks once the paper record, cap, funded account, your authorization and the testnet validation all pass. Hyperliquid is on the FCA warning list: no FSCS or Ombudsman protection. Hyperliquid\'s own terms bar US persons and some other jurisdictions; you confirm you are allowed to use it where you live.'))) return { ok: false, reason: 'cancelled: not confirmed in the AXIOM confirmation dialog' };
     if (ch === 'overnight:config' && arg.mode === 'live' && !(await confirmLive('switch the overnight Nasdaq desk to LIVE (IBKR micro futures)', 'Nothing is sent by this switch. Each night\'s buy still needs your approval in a dialog like this one; the sell at the open is automatic. Live unlocks only when the paper record, your cap, a funded IBKR account, your authorization and the IBKR paper-account validation all pass (on an IBKR paper account the record and funds checks are waived: simulated money). Futures are leveraged: a 10% overnight gap on one MNQ contract loses about $5,000.'))) return { ok: false, reason: 'cancelled: not confirmed in the AXIOM confirmation dialog' };

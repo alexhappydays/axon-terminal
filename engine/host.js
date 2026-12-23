@@ -11,6 +11,7 @@
 //                   { k: 'quit' }                           flush everything, reply bye, exit
 //   engine -> main  { k: 'ready' } | { k: 'result', id, ok, data | error } | { k: 'evt', type, data }
 //                   { k: 'notify', title, body } | { k: 'log', level, msg } | { k: 'fatal', error } | { k: 'bye' }
+//                   { k: 'savesecret', name: 'tgSession', value }  (stored encrypted by main; never to the renderer)
 //   engine -> renderer (port)  { type, data } for every push event.
 //
 // Crash safety: an uncaught exception is reported as { k: 'fatal' } and to the engine log, then
@@ -87,6 +88,8 @@ function runHost(parentPort, { exit = (code) => process.exit(code), EngineClass 
       if (toMain) send({ k: 'evt', type, data });
     });
     engine.on('notify', (n) => send({ k: 'notify', title: n.title, body: n.body }));
+    // A secret the engine created (the Telegram login session): to main only, which stores it with safeStorage.
+    engine.on('savesecret', (s) => { if (s && s.name === 'tgSession' && typeof s.value === 'string') send({ k: 'savesecret', name: s.name, value: s.value }); });
     engine.on('logline', (e) => { if (e.level === 'warn' || e.level === 'error') send({ k: 'log', level: e.level, msg: `${e.agent ? `[${e.agent}] ` : ''}${e.msg}` }); });
     let p;
     try { p = engine.start(); } catch (e) { fatal(e, 'engine start'); return; }

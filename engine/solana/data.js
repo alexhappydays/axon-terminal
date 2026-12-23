@@ -217,6 +217,25 @@ class SolanaData {
     return parseOrder(data, inputMint, outputMint, this.now());
   }
 
+  /**
+   * Jupiter Price API v3: USD prices for up to 50 mints in one request. Tokens without a reliable
+   * price are simply missing from the result. Returns Map(mint -> { usd, decimals }).
+   */
+  async prices(mints, { priority } = {}) {
+    this.syncJupBudget();
+    const out = new Map();
+    for (let i = 0; i < mints.length; i += 50) {
+      const chunk = mints.slice(i, i + 50);
+      const data = await this.call('jupiter', { url: `https://api.jup.ag/price/v3?ids=${chunk.join(',')}`, headers: this.jupHeaders(), retries: 1, priority: priority || 'normal' });
+      for (const m of chunk) {
+        const x = data && data[m];
+        const usd = x && Number(x.usdPrice);
+        if (Number.isFinite(usd) && usd > 0) out.set(m, { usd, decimals: Number.isInteger(x.decimals) ? x.decimals : null });
+      }
+    }
+    return out;
+  }
+
   /** Never retried: a resend after a timeout could double-execute. */
   execute(signedTransaction, requestId) {
     return this.call('jupiter', { url: `${JUP}/execute`, method: 'POST', body: { signedTransaction, requestId }, headers: this.jupHeaders(), retries: 0, timeoutMs: 30000, priority: 'high' });

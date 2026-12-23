@@ -122,6 +122,7 @@ export const COMMANDS = [
   { code: 'ONC', desc: 'On-chain intelligence', run: () => nav('onchain') },
   { code: 'MEME', desc: 'Solana memecoin desk (paper by default; live behind the live gate)', run: () => nav('meme') },
   { code: 'SOL', desc: 'Solana memecoin desk', run: () => nav('meme') },
+  { code: 'SNIPE', desc: 'Telegram callout sniper (paper by default; live only in a session you arm)', run: () => nav('snipe') },
   { code: 'SWING', desc: 'Stock bot: US swing trading, two paper books (large caps, small caps)', run: () => nav('swing') },
   { code: 'BOT', desc: 'Stock bot (US swing, paper)', run: () => nav('swing') },
   { code: 'NT', desc: 'Overnight Nasdaq: buy the close, sell the open (paper; live on IBKR micro futures)', run: () => nav('overnight') },

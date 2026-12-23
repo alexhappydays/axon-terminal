@@ -49,7 +49,7 @@ const { createHandlers } = require('./ipc');
 
 const HOUR = 3600e3;
 const MIN = 60e3;
-const SECRET_NAMES = ['anthropic', 'x', 'cryptopanic', 'telegram', 'discord', 'databento', 'alpacaKey', 'alpacaSecret', 'secContact', 'solRpc', 'jupiter', 'solWallet'];
+const SECRET_NAMES = ['anthropic', 'x', 'cryptopanic', 'telegram', 'discord', 'databento', 'alpacaKey', 'alpacaSecret', 'secContact', 'solRpc', 'jupiter', 'solWallet', 'tgApiId', 'tgApiHash', 'tgSession'];
 const MODEL_CHOICES = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2'];
 const ROLE_KEYS = ['orchestrator', 'news', 'research', 'review', 'lesson', 'briefing', 'ask', 'analysis'];
 const ALERT_KINDS = ['desktop', 'trade', 'stop', 'news', 'risk', 'whale', 'briefing', 'price'];
@@ -452,6 +452,21 @@ class Engine extends EventEmitter {
       emit: (type, d) => { if (type === 'alert') { if (this.alerts) this.alerts.send(d.kind, d.title, d.body); } else this.push(type, d); },
       audit: (what, d) => { if (this.audit) this.audit.write('decision', { what, ...d }); }, log: (lvl, msg) => this.log(lvl, msg),
     });
+    // CALLOUT SNIPER: buys tokens posted in Telegram channels you pick; paper by default, live only in a
+    // session you arm (engine/solana/callouts.js). Telegram is read as you (engine/solana/telegram.js).
+    this.sniper = new (require('./solana/callouts').CalloutSniper)({
+      store: this.store, desk: this.meme, killed: () => !!this.control.killed, liveAllowed: !this.env.headless,
+      emit: (type, d) => { if (type === 'alert') { if (this.alerts) this.alerts.send(d.kind, d.title, d.body); } else this.push('snipe', { ...d, tg: this.tg ? this.tg.status() : null }); },
+      audit: (what, d) => { if (this.audit) this.audit.write('decision', { what, ...d }); }, log: (lvl, msg) => this.log(lvl, msg),
+    });
+    this.tg = new (require('./solana/telegram').TgListener)({
+      getSecret: (n) => this.secretsMap[n] || null,
+      watch: () => new Set(this.sniper.cfg.channels.map((c) => c.id)),
+      onMessage: (m) => this.sniper.onMessage(m),
+      // The session is a login to the user's Telegram account: it goes to main only (safeStorage), never to the renderer.
+      saveSession: (value) => this.emit('savesecret', { name: 'tgSession', value: String(value || '') }),
+      emit: () => this.sniper.push(), log: (lvl, msg) => this.log(lvl, msg),
+    });
     const cs = this.control.snapshot();
     this.boot('risk', cs.kill.state === 'armed' && !cs.paused ? 'ok' : 'warn', `control plane ${cs.loadState === 'missing' ? 'created' : cs.loadState} · kill switch ${cs.kill.state}${cs.paused ? ` · desk paused (${cs.pause.reason})` : ''} · heartbeat starts with the risk loop (every ${this.opt.tickMs / 1000} s)`, 'Risk infrastructure');
 
@@ -545,6 +560,7 @@ class Engine extends EventEmitter {
     // --- market data (hub emits market-data, ws-*, global, history)
     try { this.stocks.start(); } catch (e) { this.log('warn', `stocks: ${e.message}`); }
     try { this.meme.start(); } catch (e) { this.log('warn', `meme: ${e.message}`); }
+    try { this.sniper.start(); if (!this.env.test) this.tg.connect().catch((e) => this.log('warn', `telegram: ${e.message}`)); } catch (e) { this.log('warn', `sniper: ${e.message}`); }
     try { this.swing.start(); } catch (e) { this.log('warn', `swing: ${e.message}`); }
     // The headline news trader is retired (owner's choice, 2026-12-15): its code and records are kept, it is not started.
     try { this.overnight.start(); } catch (e) { this.log('warn', `overnight desk: ${e.message}`); }
@@ -1216,6 +1232,8 @@ class Engine extends EventEmitter {
     if (name === 'secContact' && this.stocks && v) this.stocks.loadListing().catch(() => {});
     if ((name === 't212Key' || name === 't212Secret') && this.swing) this.swing.onSecretChanged();
     if ((name === 'solWallet' || name === 'solRpc' || name === 'jupiter') && this.meme) this.meme.onSecretChanged(name);
+    if (name === 'solWallet' && this.sniper) this.sniper.disarm('wallet key changed');
+    if ((name === 'tgApiId' || name === 'tgApiHash' || name === 'tgSession') && this.tg && !this.env.test) this.tg.connect().catch((e) => this.log('warn', `telegram: ${e.message}`));
     if ((name === 'x' || name === 'cryptopanic') && this.news) this.news.reconfigure().catch((e) => this.log('warn', `news reconfigure: ${e.message}`));
     this.push('settings', () => this.publicSettings());
     return { ok: true, name, set: !!v };
@@ -1545,6 +1563,7 @@ class Engine extends EventEmitter {
     step('intel', () => this.intel.stop());
     step('stocks', () => this.stocks.stop());
     step('meme', () => this.meme.stop());
+    step('sniper', () => { if (this.sniper) this.sniper.stop(); if (this.tg) this.tg.disconnect(); });
     step('swing', () => this.swing.stop());
     step('newstrade', () => this.newstrade && this.newstrade.stop());
     step('overnight', () => this.overnight && this.overnight.stop());
