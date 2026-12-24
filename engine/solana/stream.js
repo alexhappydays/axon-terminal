@@ -9,6 +9,7 @@
 
 const PING_MS = 50e3;              // Helius closes a WebSocket after 10 idle minutes; keep it busy
 const BACKOFF = [1e3, 2e3, 5e3, 10e3, 30e3];
+const CONNECT_TIMEOUT_MS = 10e3;   // a socket that never opens is closed and retried
 
 function wsUrlFrom(rpcUrl) {
   const u = String(rpcUrl || '').trim();
@@ -25,12 +26,12 @@ class WalletStream {
     this.bySub = new Map();         // subscription id -> address
     this.subOf = new Map();         // address -> subscription id
     this.ws = null; this.id = 0; this.tries = 0; this.timer = null; this.ping = null; this.closed = true;
-    this.connected = false; this.lastMsg = 0; this.lastErr = null; this.events = 0;
+    this.connected = false; this.connecting = false; this.lastMsg = 0; this.lastErr = null; this.events = 0; this.ctimer = null;
   }
 
   start() { this.closed = false; this.connect(); }
   stop() {
-    this.closed = true; clearTimeout(this.timer); clearInterval(this.ping);
+    this.closed = true; clearTimeout(this.timer); clearTimeout(this.ctimer); clearInterval(this.ping); this.connecting = false;
     try { if (this.ws) this.ws.close(); } catch { /* already closed */ }
     this.ws = null; this.connected = false;
   }
@@ -57,8 +58,11 @@ class WalletStream {
     if (!url) { this.lastErr = 'no Solana RPC URL: polling only'; this.retry(); return; }
     let ws;
     try { ws = new this.WS(url); } catch (e) { this.lastErr = `connect: ${String(e.message).slice(0, 80)}`; this.retry(); return; }
-    this.ws = ws;
+    this.ws = ws; this.connecting = true;
+    clearTimeout(this.ctimer);
+    this.ctimer = setTimeout(() => { if (this.ws === ws && !this.connected) { this.lastErr = 'could not connect within 10 s (does your RPC support WebSocket?)'; try { ws.close(); } catch { /* closing */ } if (this.ws === ws) { this.ws = null; this.connecting = false; this.retry(); } } }, CONNECT_TIMEOUT_MS);
     ws.onopen = () => {
+      clearTimeout(this.ctimer); this.connecting = false;
       this.connected = true; this.tries = 0; this.lastErr = null; this.lastMsg = this.now();
       this.byReq.clear(); this.bySub.clear(); this.subOf.clear();
       for (const a of this.want) this.sub(a);
@@ -66,9 +70,11 @@ class WalletStream {
       this.ping = setInterval(() => this.send({ jsonrpc: '2.0', id: ++this.id, method: 'getHealth' }), PING_MS);
     };
     ws.onmessage = (ev) => this.onMessage(typeof ev.data === 'string' ? ev.data : String(ev.data));
-    ws.onerror = () => { this.lastErr = 'stream error'; };
-    ws.onclose = () => {
-      clearInterval(this.ping); this.ws = null; this.connected = false;
+    ws.onerror = (e) => { this.lastErr = `stream error${e && e.message ? ': ' + String(e.message).replace(/api-key=[^&\s]+/gi, 'api-key=…').slice(0, 80) : ''}`; };
+    ws.onclose = (ev) => {
+      if (this.ws !== ws) return;
+      clearTimeout(this.ctimer); clearInterval(this.ping); this.ws = null; this.connected = false; this.connecting = false;
+      if (ev && ev.code && ev.code !== 1000 && !this.closed) this.lastErr = `disconnected (code ${ev.code}${ev.reason ? ': ' + String(ev.reason).slice(0, 60) : ''}); retrying`;
       this.byReq.clear(); this.bySub.clear(); this.subOf.clear();
       if (!this.closed) this.retry();
     };
@@ -97,7 +103,7 @@ class WalletStream {
     try { this.onSig(a, v.signature); } catch { /* the desk logs its own errors */ }
   }
 
-  status() { return { connected: this.connected, subscribed: this.subOf.size, watching: this.want.size, lastMsg: this.lastMsg, lastErr: this.lastErr, events: this.events }; }
+  status() { return { state: this.connected ? 'connected' : this.connecting ? 'connecting' : (this.want.size ? 'offline' : 'idle'), connected: this.connected, subscribed: this.subOf.size, watching: this.want.size, lastMsg: this.lastMsg, lastErr: this.lastErr, events: this.events }; }
 }
 
 module.exports = { WalletStream, wsUrlFrom };

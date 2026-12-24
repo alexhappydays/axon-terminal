@@ -147,7 +147,8 @@ function show() {
   V.visible = true; V.dirty = true;
   refresh().catch((e) => toast(`copy desk: ${e.message}`, 'error'));
   clearInterval(V.timer);
-  V.timer = setInterval(() => { V.dirty = true; schedule(); }, 1000);
+  let n = 0;
+  V.timer = setInterval(() => { if (++n % 2 === 0) refresh().catch(() => {}); V.dirty = true; schedule(); }, 1000);   // fresh status every 2 s: the desk only pushes on events
   schedule();
 }
 function hide() { V.visible = false; clearInterval(V.timer); V.timer = null; }
@@ -165,7 +166,7 @@ function render() {
   const P = S.perf.paper, L = S.perf.live;
   mountKids(E.stats,
     cell('Copying', `${S.watched.length} trader${S.watched.length === 1 ? '' : 's'}`, S.watchErr ? `RPC: ${S.watchErr}` : (S.lastWatch ? `backup check ${ago(S.lastWatch, now)} ago` : 'starting…'), S.watchErr ? 'dn' : ''),
-    cell('Live stream', st.connected ? 'connected' : (S.watched.length ? 'reconnecting' : 'idle'), st.connected ? `${st.subscribed}/${st.watching} subscribed · delay ${S.latencySec == null ? '—' : S.latencySec.toFixed(1) + ' s'}` : (st.lastErr || 'starts when you add a trader'), st.connected ? 'up' : (S.watched.length ? 'dn' : '')),
+    cell('Live stream', st.state || (st.connected ? 'connected' : 'offline'), st.connected ? `${st.subscribed}/${st.watching} subscribed · delay ${S.latencySec == null ? '—' : S.latencySec.toFixed(1) + ' s'}` : (st.lastErr || (st.state === 'connecting' ? 'opening the WebSocket to your RPC…' : S.watched.length ? 'retrying' : 'starts when you add a trader')), st.connected ? 'up' : st.state === 'connecting' ? '' : (S.watched.length ? 'dn' : '')),
     cell('Paper result', solf(P.netSol, 3), `${P.trades} trades · win rate ${P.winRate == null ? '—' : Math.round(P.winRate * 100) + '%'} · PF ${P.pf == null ? '—' : P.pf.toFixed(2)}`, cls(P.netSol)),
     cell('Live result', solf(L.netSol, 3), `${L.trades} trades · win rate ${L.winRate == null ? '—' : Math.round(L.winRate * 100) + '%'}`, cls(L.netSol)),
     cell('Open', String(S.positions.length), `max ${C.maxOpen} · ${C.sizeSol} SOL each`),
