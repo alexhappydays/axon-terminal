@@ -23,6 +23,7 @@ export const VIEW_MODULES = [
   ['global', './views/global.js', 'GLOBAL', ''],
   ['meme', './views/meme.js', 'MEMECOINS', ''],
   ['snipe', './views/snipe.js', 'SNIPER', ''],
+  ['copy', './views/copy.js', 'COPY', ''],
   ['swing', './views/swing.js', 'STOCK BOT', ''],
   ['overnight', './views/overnight.js', 'NT · OVERNIGHT', ''],
   ['trend', './views/trend.js', 'TREND', ''],

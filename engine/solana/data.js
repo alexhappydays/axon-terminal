@@ -268,6 +268,19 @@ class SolanaData {
   }
 
   /** Real probes so health reflects reachability even when nothing else is being asked. */
+  /** Recent signatures touching `address`, newest first (copy desk: watched wallets, early buyers of a mint). */
+  async signatures(address, { limit = 100, until, before } = {}) {
+    const opt = { limit: Math.max(1, Math.min(1000, limit | 0)), commitment: 'confirmed' };
+    if (until) opt.until = until;
+    if (before) opt.before = before;
+    const r = await this.rpc('getSignaturesForAddress', [address, opt]);
+    return Array.isArray(r) ? r : [];
+  }
+  /** One parsed transaction (null if the node does not have it yet). */
+  async tx(signature) {
+    return this.rpc('getTransaction', [signature, { encoding: 'jsonParsed', maxSupportedTransactionVersion: 0, commitment: 'confirmed' }]);
+  }
+
   async probe() {
     await Promise.allSettled([this.rpc('getSlot', [{ commitment: 'confirmed' }]), this.order(SOL_MINT, USDC_MINT, 10_000_000n)]);
   }

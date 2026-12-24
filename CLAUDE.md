@@ -22,6 +22,12 @@ Lessons from bugs already found in this codebase. Each has a regression test.
 - The Telegram session is a login to the user's account: engine -> main only (`savesecret`), stored with safeStorage; `keys:set` from the window may only clear it. Never send it to the renderer, logs or audit.
 - Same live rules as the desk: never re-send an unknown swap (reconcile from the token balance); one sell path per position (`exiting` lock); a feed error is not evidence about a token.
 
+## Copy desk (engine/solana/copy.js, wallets.js)
+- **A wallet's transaction is untrusted data**: only the mint and amounts are read (`parseSwap`); our size, limits and settings never come from it. Ambiguous txs (two tokens moved, stablecoin legs, transfers) are ignored.
+- **Start from now**: a newly watched wallet's history is never copied; the first poll only sets its cursor. An RPC error or a not-yet-available tx is not evidence: nothing is bought or sold and the poll retries from the same signature. Test: `test/copy.test.js`.
+- **Score what a COPIER earns** (`copyReturn`: late entry, worse exit, fees, sub-45 s trades as losses), never the wallet's own PnL alone. Every gate in `GATES` must pass before the scout promotes a wallet; auto wallets are dropped after `DEMOTE.minTrades` losing copies. Manual wallets are never auto-dropped.
+- Execution reuses `CalloutSniper` (`kind: 'copy'`): same live session gate, hard cap, never re-send, one sell path per position. Mirrored sells go through `exit()` and run even when the desk is off. Wallet lists change only through `copy:wallet`.
+
 ## Stock swing desk (engine/stocks/swing)
 - **One sell path per position.** A filled stop cancels a pending exit and vice versa (`reconcile`), and swing paper books are `longOnly` (a sell larger than the shares held is rejected). Test: `test/swing.test.js`.
 - **Orders only for the open.** A scan during market hours is a preview; buys not filled 30 min after the open are cancelled, never chased.

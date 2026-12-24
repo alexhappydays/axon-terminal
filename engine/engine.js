@@ -459,6 +459,13 @@ class Engine extends EventEmitter {
       emit: (type, d) => { if (type === 'alert') { if (this.alerts) this.alerts.send(d.kind, d.title, d.body); } else this.push('snipe', { ...d, tg: this.tg ? this.tg.status() : null }); },
       audit: (what, d) => { if (this.audit) this.audit.write('decision', { what, ...d }); }, log: (lvl, msg) => this.log(lvl, msg),
     });
+    // COPY DESK: copies wallets that buy early and are proven profitable on live on-chain data (the wallet
+    // scout) plus wallets you add; paper by default, live only in a session you arm (engine/solana/copy.js).
+    this.copy = new (require('./solana/copy').CopyDesk)({
+      store: this.store, desk: this.meme, killed: () => !!this.control.killed, liveAllowed: !this.env.headless,
+      emit: (type, d) => { if (type === 'alert') { if (this.alerts) this.alerts.send(d.kind, d.title, d.body); } else this.push('copy', d); },
+      audit: (what, d) => { if (this.audit) this.audit.write('decision', { what, ...d }); }, log: (lvl, msg) => this.log(lvl, msg),
+    });
     this.tg = new (require('./solana/telegram').TgListener)({
       getSecret: (n) => this.secretsMap[n] || null,
       watch: () => new Set(this.sniper.cfg.channels.map((c) => c.id)),
@@ -560,6 +567,7 @@ class Engine extends EventEmitter {
     // --- market data (hub emits market-data, ws-*, global, history)
     try { this.stocks.start(); } catch (e) { this.log('warn', `stocks: ${e.message}`); }
     try { this.meme.start(); } catch (e) { this.log('warn', `meme: ${e.message}`); }
+    try { this.copy.start(); } catch (e) { this.log('warn', `copy desk: ${e.message}`); }
     try { this.sniper.start(); if (!this.env.test) this.tg.connect().catch((e) => this.log('warn', `telegram: ${e.message}`)); } catch (e) { this.log('warn', `sniper: ${e.message}`); }
     try { this.swing.start(); } catch (e) { this.log('warn', `swing: ${e.message}`); }
     // The headline news trader is retired (owner's choice, 2026-12-15): its code and records are kept, it is not started.
@@ -1233,6 +1241,7 @@ class Engine extends EventEmitter {
     if ((name === 't212Key' || name === 't212Secret') && this.swing) this.swing.onSecretChanged();
     if ((name === 'solWallet' || name === 'solRpc' || name === 'jupiter') && this.meme) this.meme.onSecretChanged(name);
     if (name === 'solWallet' && this.sniper) this.sniper.disarm('wallet key changed');
+    if (name === 'solWallet' && this.copy) this.copy.disarm('wallet key changed');
     if ((name === 'tgApiId' || name === 'tgApiHash' || name === 'tgSession') && this.tg && !this.env.test) this.tg.connect().catch((e) => this.log('warn', `telegram: ${e.message}`));
     if ((name === 'x' || name === 'cryptopanic') && this.news) this.news.reconfigure().catch((e) => this.log('warn', `news reconfigure: ${e.message}`));
     this.push('settings', () => this.publicSettings());
@@ -1563,6 +1572,7 @@ class Engine extends EventEmitter {
     step('intel', () => this.intel.stop());
     step('stocks', () => this.stocks.stop());
     step('meme', () => this.meme.stop());
+    step('copy', () => { if (this.copy) this.copy.stop(); });
     step('sniper', () => { if (this.sniper) this.sniper.stop(); if (this.tg) this.tg.disconnect(); });
     step('swing', () => this.swing.stop());
     step('newstrade', () => this.newstrade && this.newstrade.stop());

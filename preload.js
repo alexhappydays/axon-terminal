@@ -28,6 +28,7 @@ const CHANNELS = Object.freeze([
   'overnight:status', 'overnight:config', 'overnight:approve', 'ibkr:status', 'ibkr:validate',
   'trend:status', 'trend:config',
   'snipe:status', 'snipe:config', 'snipe:arm', 'snipe:disarm', 'snipe:sell', 'snipe:flatten',
+  'copy:status', 'copy:config', 'copy:wallet', 'copy:evaluate', 'copy:scout', 'copy:arm', 'copy:disarm', 'copy:sell', 'copy:flatten',
   'tg:code', 'tg:verify', 'tg:channels', 'tg:connect', 'tg:logout',
   'swing:status', 'swing:config', 'swing:scan', 'swing:approve', 'swing:flatten', 'swing:reset', 'swing:t212',
   'open:external', 'win',

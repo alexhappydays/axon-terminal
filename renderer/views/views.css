@@ -477,3 +477,15 @@ div.ovn-spark { height: auto; padding: 10px 8px; font: 10.5px var(--v-mono); }
 .sn-ch { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; padding: 2px 0; cursor: pointer; }
 .sn-grid .mm-params input[type=checkbox] { justify-self: start; }
 .sn-grid .mm-params [hidden], .sn-grid [hidden] { display: none !important; }
+
+/* ---------- COPY ---------- */
+.cp-grid { grid-template-columns: minmax(520px, 1fr) minmax(520px, 1fr); grid-template-rows: auto auto auto auto auto minmax(0, 1fr);
+  grid-template-areas: "st st" "wal lead" "set live" "pos pos" "feed feed" "done done"; }
+.cp-stats { grid-area: st; } .cp-wal { grid-area: wal; } .cp-lead { grid-area: lead; } .cp-set { grid-area: set; } .cp-live { grid-area: live; }
+.cp-pos { grid-area: pos; } .cp-feed { grid-area: feed; } .cp-done { grid-area: done; }
+.cp-list { padding: 2px 0 6px; max-height: 260px; overflow: auto; }
+.cp-add { display: grid; grid-template-columns: minmax(0, 1fr) 150px auto auto; gap: 6px; padding: 8px 10px 4px; align-items: center; }
+.cp-add input { width: 100%; min-width: 0; font: 11px var(--v-mono); }
+.cp-verdict { padding: 2px 10px 6px; font: 11px var(--v-mono); }
+.cp-grid .mm-params input[type=checkbox] { justify-self: start; }
+.cp-grid [hidden] { display: none !important; }

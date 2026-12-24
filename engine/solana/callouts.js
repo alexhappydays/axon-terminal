@@ -149,11 +149,12 @@ class CalloutSniper {
   /**
    * desk: the MemeDesk (shares its SolanaData, hot wallet, swap self-test and balance).
    */
-  constructor({ store, desk, killed = () => false, emit = () => {}, audit = () => {}, log = () => {}, now = Date.now, swapFactory = null, liveAllowed = true }) {
-    Object.assign(this, { store, desk, killed, emit, audit, log, now, liveAllowed });
+  constructor({ store, desk, killed = () => false, emit = () => {}, audit = () => {}, log = () => {}, now = Date.now, swapFactory = null, liveAllowed = true, kind = 'snipe', clampFn = clampCfg }) {
+    // kind names this trader's store key, audit records, log tag and push channel (the copy desk reuses this class).
+    Object.assign(this, { store, desk, killed, emit, audit, log, now, liveAllowed, kind, clampFn });
     this.swapFactory = swapFactory || ((o) => new LiveSwap(o));
-    const d = store.load('snipe', null) || {};
-    this.cfg = clampCfg(d.cfg || {}, {}).cfg;
+    const d = store.load(kind, null) || {};
+    this.cfg = clampFn(d.cfg || {}, {}).cfg;
     this.positions = (Array.isArray(d.positions) ? d.positions : []).map(de);
     this.closed = (Array.isArray(d.closed) ? d.closed : []).slice(0, 500).map(de);
     this.seen = new Map(Object.entries(d.seen || {}));       // mint -> t first called
@@ -171,19 +172,19 @@ class CalloutSniper {
       this.saveT = null;
       const cut = this.now() - 7 * 24 * 3600e3;
       for (const [m, t] of this.seen) if (t < cut) this.seen.delete(m);
-      this.store.save('snipe', { cfg: this.cfg, positions: this.positions.map(ser), closed: this.closed.slice(0, 500).map(ser), seen: Object.fromEntries(this.seen), feed: this.feed.slice(0, 200) });
+      this.store.save(this.kind, { cfg: this.cfg, positions: this.positions.map(ser), closed: this.closed.slice(0, 500).map(ser), seen: Object.fromEntries(this.seen), feed: this.feed.slice(0, 200) });
     }, 500);
     if (this.saveT.unref) this.saveT.unref();
   }
-  flush() { if (this.saveT) { clearTimeout(this.saveT); this.saveT = null; } this.store.save('snipe', { cfg: this.cfg, positions: this.positions.map(ser), closed: this.closed.slice(0, 500).map(ser), seen: Object.fromEntries(this.seen), feed: this.feed.slice(0, 200) }); }
-  push() { this.emit('snipe', this.status()); }
+  flush() { if (this.saveT) { clearTimeout(this.saveT); this.saveT = null; } this.store.save(this.kind, { cfg: this.cfg, positions: this.positions.map(ser), closed: this.closed.slice(0, 500).map(ser), seen: Object.fromEntries(this.seen), feed: this.feed.slice(0, 200) }); }
+  push() { this.emit(this.kind, this.status()); }
 
   configure(patch, by = 'user') {
     if (by !== 'user') return { ok: false, reason: 'only a person can change sniper settings' };
-    const { cfg, changes, rejected } = clampCfg(this.cfg, patch);
+    const { cfg, changes, rejected } = this.clampFn(this.cfg, patch);
     if (changes.includes('env') && cfg.env === 'paper') this.disarm('switched to paper');
     this.cfg = cfg;
-    if (changes.length) this.audit('snipe-config', { by, changes });
+    if (changes.length) this.audit(`${this.kind}-config`, { by, changes });
     this.save(); this.push();
     return { ok: rejected.length === 0, changes, rejected, reason: rejected[0] };
   }
@@ -196,16 +197,16 @@ class CalloutSniper {
     const why = armCheck({ cfg: this.cfg, wallet: this.desk.wallet, adapter: this.desk.adapter, killed: this.killed(), balanceLamports: this.desk.walletLamports, req, now: this.now() });
     if (why.length) return { ok: false, reason: why[0], blockers: why };
     this.session = { armedAt: this.now(), expiresAt: this.now() + 12 * 3600e3, budget: BigInt(Math.floor(Number(req.budgetSol) * 1e9)), spent: 0n, trades: 0, maxTrades: Number(req.maxTrades) };
-    this.audit('snipe-arm', { by, budgetSol: Number(req.budgetSol), maxTrades: Number(req.maxTrades), sizeSol: this.cfg.sizeSol });
-    this.log('info', `[snipe] LIVE armed: ${req.budgetSol} SOL budget, ${req.maxTrades} trades, ${this.cfg.sizeSol} SOL each`);
+    this.audit(`${this.kind}-arm`, { by, budgetSol: Number(req.budgetSol), maxTrades: Number(req.maxTrades), sizeSol: this.cfg.sizeSol });
+    this.log('info', `[${this.kind}] LIVE armed: ${req.budgetSol} SOL budget, ${req.maxTrades} trades, ${this.cfg.sizeSol} SOL each`);
     this.push();
     return { ok: true };
   }
   disarm(why = 'by you') {
     if (!this.session) return { ok: true };
     this.session = null;
-    this.audit('snipe-disarm', { why });
-    this.log('info', `[snipe] live disarmed (${why})`);
+    this.audit(`${this.kind}-disarm`, { why });
+    this.log('info', `[${this.kind}] live disarmed (${why})`);
     this.push();
     return { ok: true };
   }
@@ -280,9 +281,9 @@ class CalloutSniper {
         let res;
         try { res = await this.swapFactory({ data: this.data, wallet: this.desk.wallet, slippageBps: this.cfg.slippageBps, log: this.log }).buy(mint, lamports, entry); }
         finally { this.inflight.delete(p.id); }
-        this.audit('snipe-live-buy', { id: p.id, mint, ok: res.ok, uncertain: res.uncertain, sig: res.sig, error: res.error || null });
+        this.audit(`${this.kind}-live-buy`, { id: p.id, mint, ok: res.ok, uncertain: res.uncertain, sig: res.sig, error: res.error || null });
         if (!res.ok) {
-          if (res.uncertain) { p.status = 'UNKNOWN'; this.log('error', `[snipe] LIVE BUY OUTCOME UNKNOWN ${symbol}: reconciling from chain, never re-sending`); }
+          if (res.uncertain) { p.status = 'UNKNOWN'; this.log('error', `[${this.kind}] LIVE BUY OUTCOME UNKNOWN ${symbol}: reconciling from chain, never re-sending`); }
           else { this.positions = this.positions.filter((x) => x.id !== p.id); sess.trades--; sess.spent -= lamports; }
           this.note({ ...src, mint, symbol, stage: res.uncertain ? 'UNKNOWN' : 'FAILED', reason: res.error });
           this.save();
@@ -295,7 +296,7 @@ class CalloutSniper {
       }
       this.note({ ...src, mint, symbol, stage: 'BOUGHT', reason: `${env} ${sol(p.cost).toFixed(4)} SOL in ${((this.now() - t0) / 1000).toFixed(1)} s`, env });
       this.emit('alert', { kind: 'trade', title: `Sniper ${env} buy: ${symbol}`, body: `${sol(p.cost).toFixed(4)} SOL · from ${src.channel}` });
-      this.log('info', `[snipe] BUY ${env} ${symbol} ${sol(p.cost).toFixed(4)} SOL`);
+      this.log('info', `[${this.kind}] BUY ${env} ${symbol} ${sol(p.cost).toFixed(4)} SOL`);
       this.save();
       return 'BOUGHT';
     } finally { if (env === 'live') this.buying = false; }
@@ -310,7 +311,7 @@ class CalloutSniper {
   start() {
     if (this.timer) return;
     const loop = async () => {
-      if (!this.ticking) { this.ticking = true; try { await this.tick(); } catch (e) { this.log('warn', `[snipe] tick: ${e.message}`); } finally { this.ticking = false; } }
+      if (!this.ticking) { this.ticking = true; try { await this.tick(); } catch (e) { this.log('warn', `[${this.kind}] tick: ${e.message}`); } finally { this.ticking = false; } }
       this.timer = setTimeout(loop, this.cfg.pollSec * 1000);
       if (this.timer.unref) this.timer.unref();
     };
@@ -325,10 +326,10 @@ class CalloutSniper {
     const open = this.positions.filter((p) => p.status === 'OPEN');
     if (!open.length) return;
     let prices = null;
-    try { prices = await this.data.prices([...new Set(open.map((p) => p.mint)), SOL_MINT], { priority: 'high' }); } catch (e) { this.log('warn', `[snipe] prices unavailable (${String(e.message).slice(0, 80)}); holding`); }
+    try { prices = await this.data.prices([...new Set(open.map((p) => p.mint)), SOL_MINT], { priority: 'high' }); } catch (e) { this.log('warn', `[${this.kind}] prices unavailable (${String(e.message).slice(0, 80)}); holding`); }
     const solUsd = prices && prices.get(SOL_MINT) ? prices.get(SOL_MINT).usd : null;
     for (const p of open) {
-      if (p.env === 'live' && !this.desk.wallet) { this.log('error', '[snipe] LIVE positions are open but no wallet key is loaded: exits cannot be sent'); continue; }
+      if (p.env === 'live' && !this.desk.wallet) { this.log('error', `[${this.kind}] LIVE positions are open but no wallet key is loaded: exits cannot be sent`); continue; }
       const px = prices && prices.get(p.mint);
       let value = px ? valueLamports(p.tokens, p.decimals != null ? p.decimals : px.decimals, px.usd, solUsd) : null;
       // No price from the API (new tokens often have none yet): use an executable sell quote, at most every 10 s.
@@ -357,7 +358,7 @@ class CalloutSniper {
     if (!(amount > 0n)) return { ok: false, reason: 'nothing to sell' };
     let q;
     try { q = await this.data.order(p.mint, SOL_MINT, amount, { priority: 'high' }); }
-    catch (e) { this.log('warn', `[snipe] ${p.symbol}: sell quote failed (${String(e.message).slice(0, 80)}); retrying next check`); return { ok: false, reason: 'no sell quote yet' }; }
+    catch (e) { this.log('warn', `[${this.kind}] ${p.symbol}: sell quote failed (${String(e.message).slice(0, 80)}); retrying next check`); return { ok: false, reason: 'no sell quote yet' }; }
     // A take-profit is confirmed on the executable quote before selling (the price feed can lag).
     const costPart = (p.cost * amount) / p.tokens;
     if (!manual && why.reason.startsWith('TAKE_PROFIT') && Number(q.outAmount) < Number(costPart) * (1 + this.cfg.tpPct / 100) * 0.97) return { ok: false, reason: 'target not met on the executable quote' };
@@ -370,11 +371,11 @@ class CalloutSniper {
       const before = this.desk.walletLamports;
       p.status = 'SELLING'; this.flush();
       const res = await this.swapFactory({ data: this.data, wallet: this.desk.wallet, slippageBps: this.cfg.slippageBps, log: this.log }).sell(p.mint, amount, q);
-      this.audit('snipe-live-sell', { id: p.id, mint: p.mint, reason: why.reason, ok: res.ok, uncertain: res.uncertain, sig: res.sig, error: res.error || null });
+      this.audit(`${this.kind}-live-sell`, { id: p.id, mint: p.mint, reason: why.reason, ok: res.ok, uncertain: res.uncertain, sig: res.sig, error: res.error || null });
       if (!res.ok) {
         p.status = res.uncertain ? 'UNKNOWN' : 'OPEN';
-        if (res.uncertain) { p.unknownSell = { amount: S(amount), reason: why.reason, t: this.now() }; this.log('error', `[snipe] LIVE SELL OUTCOME UNKNOWN ${p.symbol}: reconciling from chain, never re-sending`); }
-        else this.log('error', `[snipe] LIVE sell ${p.symbol} failed: ${res.error}`);
+        if (res.uncertain) { p.unknownSell = { amount: S(amount), reason: why.reason, t: this.now() }; this.log('error', `[${this.kind}] LIVE SELL OUTCOME UNKNOWN ${p.symbol}: reconciling from chain, never re-sending`); }
+        else this.log('error', `[${this.kind}] LIVE sell ${p.symbol} failed: ${res.error}`);
         this.save();
         return { ok: false, reason: res.error };
       }
@@ -394,7 +395,7 @@ class CalloutSniper {
     p.exits.push({ t: this.now(), reason, sol: sol(got), fraction });
     if (reason === 'TAKE_PROFIT_PARTIAL') { p.tpDone = true; p.peakValue = p.value != null ? (p.value * p.tokens) / (p.tokens + amount) : null; }
     const pnlPart = sol(got - costPart);
-    this.log('info', `[snipe] SELL ${p.env} ${p.symbol} ${reason} ${pnlPart >= 0 ? '+' : ''}${pnlPart.toFixed(4)} SOL`);
+    this.log('info', `[${this.kind}] SELL ${p.env} ${p.symbol} ${reason} ${pnlPart >= 0 ? '+' : ''}${pnlPart.toFixed(4)} SOL`);
     this.emit('alert', { kind: 'trade', title: `Sniper ${p.env} sell: ${p.symbol}`, body: `${reason} · ${pnlPart >= 0 ? '+' : ''}${pnlPart.toFixed(4)} SOL` });
     if (p.tokens <= 0n) this.close(p, reason);
     this.save(); this.push();
@@ -405,7 +406,7 @@ class CalloutSniper {
     const c = { ...p, status: 'CLOSED', closedAt: this.now(), exitReason: reason, pnlSol: sol(p.proceeds - p.costTotal) };
     this.closed.unshift(c);
     if (this.closed.length > 500) this.closed.length = 500;
-    this.audit('snipe-close', { env: p.env, id: p.id, mint: p.mint, reason, pnlSol: c.pnlSol });
+    this.audit(`${this.kind}-close`, { env: p.env, id: p.id, mint: p.mint, reason, pnlSol: c.pnlSol });
   }
 
   /** Live only: resolve UNKNOWN buys and sells from the wallet's token balance. Never re-sends. */
@@ -414,13 +415,13 @@ class CalloutSniper {
     for (const p of this.positions.filter((x) => x.env === 'live' && x.status === 'UNKNOWN')) {
       if (this.inflight.has(p.id)) continue;
       let bal;
-      try { bal = await this.data.tokenBalance(this.desk.wallet.address, p.mint); } catch (e) { this.log('warn', `[snipe] reconcile ${p.symbol}: ${e.message}`); continue; }
+      try { bal = await this.data.tokenBalance(this.desk.wallet.address, p.mint); } catch (e) { this.log('warn', `[${this.kind}] reconcile ${p.symbol}: ${e.message}`); continue; }
       if (!p.unknownSell) {
-        if (bal > 0n) { p.tokens = bal; p.status = 'OPEN'; this.audit('snipe-reconcile', { id: p.id, result: 'buy landed', tokens: bal.toString() }); }
+        if (bal > 0n) { p.tokens = bal; p.status = 'OPEN'; this.audit(`${this.kind}-reconcile`, { id: p.id, result: 'buy landed', tokens: bal.toString() }); }
         else if (this.now() - p.opened > 90e3) {
           this.positions = this.positions.filter((x) => x.id !== p.id);
           if (this.session) { this.session.trades = Math.max(0, this.session.trades - 1); this.session.spent -= p.costTotal; if (this.session.spent < 0n) this.session.spent = 0n; }
-          this.audit('snipe-reconcile', { id: p.id, result: 'buy never landed' });
+          this.audit(`${this.kind}-reconcile`, { id: p.id, result: 'buy never landed' });
         }
       } else {
         const sold = B(p.unknownSell.amount);
@@ -431,7 +432,7 @@ class CalloutSniper {
           const reason = `${p.unknownSell.reason} (reconciled)`;
           delete p.unknownSell; p.status = 'OPEN';
           this.booked(p, gone, costPart, 0n, reason);
-        } else if (this.now() - p.unknownSell.t > 90e3) { delete p.unknownSell; p.status = 'OPEN'; p.tokens = bal; this.audit('snipe-reconcile', { id: p.id, result: 'sell never landed' }); }
+        } else if (this.now() - p.unknownSell.t > 90e3) { delete p.unknownSell; p.status = 'OPEN'; p.tokens = bal; this.audit(`${this.kind}-reconcile`, { id: p.id, result: 'sell never landed' }); }
       }
     }
     this.save();
