@@ -226,16 +226,19 @@ test('pausing then resuming a trader starts from now; removed or paused traders 
   assert.equal(R.c.positions.length, 0, 'the buy made while paused is not copied');
 });
 
-test('copy rules: small test buys, stale signals, a token already held or copied, desk off and kill switch are skipped', async () => {
+test('copy rules: small test buys, stale signals, a token already held and desk off are skipped; rebuys and more than 4 positions are allowed', async () => {
   const R = rig();
   const w = { address: LEADER, label: 'Alpha', source: 'manual' };
   const sw = (o = {}) => ({ sig: 'x', t: Date.now(), mint: MINT, side: 'buy', tokens: 1000n, lamports: 1_000_000_000n, preTokens: 0n, postTokens: 1000n, decimals: 6, ...o });
   assert.equal(await R.c.onLeaderTrade(w, sw({ lamports: 50_000_000n })), 'SKIPPED');
   assert.equal(await R.c.onLeaderTrade(w, sw({ t: Date.now() - 120e3 })), 'SKIPPED');
   assert.equal(await R.c.onLeaderTrade(w, sw()), 'BOUGHT');
-  assert.equal(await R.c.onLeaderTrade(w, sw()), 'SKIPPED', 'one position per token');
+  assert.equal(await R.c.onLeaderTrade(w, sw()), 'SKIPPED', 'one position per token at a time');
   await R.c.exit(R.c.positions[0], { reason: 'MANUAL', fraction: 1 }, { manual: true });
-  assert.equal(await R.c.onLeaderTrade(w, sw()), 'SKIPPED', 'not rebought within 7 days');
+  assert.equal(await R.c.onLeaderTrade(w, sw()), 'BOUGHT', 'owner removed the 7-day no-rebuy');
+  for (const m of [MINT2, LEADER2, 'So11111111111111111111111111111111111111112'.replace('So', 'Zz'), '7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hq', '7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hp'])
+    await R.c.onLeaderTrade(w, sw({ mint: m }));
+  assert.ok(R.c.positions.length >= 5, 'owner removed the max-open cap');
   R.c.configure({ enabled: false });
   assert.equal(await R.c.onLeaderTrade(w, sw({ mint: MINT2 })), 'SKIPPED');
 });
@@ -254,6 +257,20 @@ test('mirror: the leader selling 40% sells 40% of ours; selling everything close
   assert.equal(R.c.positions.length, 0); assert.equal(R.c.closed[0].exitReason, 'LEADER_SOLD'); assert.equal(R.c.closed[0].leader, LEADER);
   // A sell by another wallet never touches this desk's positions.
   assert.equal(await R.c.mirrorSell({ address: LEADER2 }, { mint: MINT, tokens: 1n, preTokens: 1n }, {}), 'NOT_HELD');
+});
+
+test('safety: only the honeypot check (the owner chose this): authorities and holders are ignored; no sell route or a >50% sell-back loss is UNSAFE', async () => {
+  const R = rig();
+  R.data.mintInfo = async () => ({ decimals: 6, supply: 1_000_000_000_000n, mintAuthority: 'Someone', freezeAuthority: 'Someone' });
+  R.data.largestAccounts = async () => { throw new Error('should not be called'); };
+  const w = { address: LEADER, label: 'Alpha' };
+  const sw = (mint) => ({ sig: 'x', t: Date.now(), mint, side: 'buy', tokens: 1000n, lamports: 1_000_000_000n, preTokens: 0n, postTokens: 1000n, decimals: 6 });
+  assert.equal(await R.c.onLeaderTrade(w, sw(MINT)), 'BOUGHT', 'authorities not revoked and holders unknown: still copied');
+  const order = R.data.order;
+  R.data.order = async (i, o, a) => { if (o === SOL_MINT) { const e = new Error('no route found'); e.status = 400; throw e; } return order(i, o, a); };
+  assert.equal(await R.c.onLeaderTrade(w, sw(MINT2)), 'UNSAFE', 'no sell route: honeypot');
+  R.data.order = async (i, o, a) => { const q = await order(i, o, a); return o === SOL_MINT ? { ...q, outAmount: q.outAmount / 3n } : q; };
+  assert.equal(await R.c.onLeaderTrade(w, sw(LEADER2)), 'UNSAFE', 'a 67% sell-back loss is a honeypot in practice');
 });
 
 test('person-only controls and the live gate (inherited from the sniper)', async () => {

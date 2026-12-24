@@ -25,11 +25,7 @@ export const FIELDS = [
   ['slPct', 'Stop loss (backstop)', '%', 3, 90, 1],
   ['partialPct', 'Sell at target', '%', 0, 100, 5],
   ['trailPct', 'Trail the rest by', '%', 5, 80, 1],
-  ['maxOpen', 'Max open positions', '', 1, 5, 1],
   ['slippageBps', 'Max slippage', 'bps', 50, 2500, 50],
-  ['maxTop10Pct', 'Max top-10 holders', '%', 10, 100, 5],
-  ['maxRoundTripLossPct', 'Max buy+sell loss', '%', 1, 30, 1],
-  ['maxImpactPct', 'Max price impact', '%', 0.5, 20, 0.5],
   ['pollSec', 'Backup check every', 's', 2, 30, 1],
 ];
 const STAGE_CLS = { BOUGHT: 'up', MIRRORED: 'up', UNSAFE: 'dn', FAILED: 'dn', UNKNOWN: 'dn', SKIPPED: 'dim', RETRY: 'dim' };
@@ -111,18 +107,15 @@ function mount(root) {
   enabled.addEventListener('change', () => act('copy:config', { enabled: enabled.checked }, enabled.checked ? 'Copy desk on' : 'Copy desk off'));
   const env = h('select', h('option', { value: 'paper' }, 'Paper'), h('option', { value: 'live' }, 'Live (needs arming)'));
   env.addEventListener('change', () => act('copy:config', { env: env.value }, `Copy desk: ${env.value}`));
-  const mintRev = h('input', { type: 'checkbox' }), frzRev = h('input', { type: 'checkbox' });
-  mintRev.addEventListener('change', () => act('copy:config', { requireMintRevoked: mintRev.checked }, 'saved'));
-  frzRev.addEventListener('change', () => act('copy:config', { requireFreezeRevoked: frzRev.checked }, 'saved'));
-  for (const [k, el] of [['enabled', enabled], ['env', env], ['requireMintRevoked', mintRev], ['requireFreezeRevoked', frzRev]]) inputs.set(k, el);
+  for (const [k, el] of [['enabled', enabled], ['env', env]]) inputs.set(k, el);
   const fields = FIELDS.map(([k, lbl, unit, min, max, step]) => {
     const el = numInput(min, max, step);
     el.addEventListener('change', async () => { await act('copy:config', { [k]: Number(el.value) }, `${lbl} saved`); delete el.dataset.dirty; });
     inputs.set(k, el);
     return field(lbl, el, unit);
   });
-  set.body.append(h('div.mm-params', field('Copy desk', enabled, 'on'), field('Mode', env), ...fields, field('Require mint revoked', mintRev), field('Require freeze revoked', frzRev)),
-    h('div.mm-foot.dim', 'When a copied wallet buys, the desk buys the same token with your size after the safety check (sell route, buy+sell loss, price impact, holders, authorities). When it sells, the desk sells the same share of its position. The take-profit, stop loss and trailing stop also run, as a backstop. One position per token; a token already copied in the last 7 days is not bought again.'));
+  set.body.append(h('div.mm-params', field('Copy desk', enabled, 'on'), field('Mode', env), ...fields),
+    h('div.mm-foot.dim', 'When a trader buys, the desk buys the same token with your size. The only token check is the honeypot check: the token must have a sell route that gives back at least half its value. Holders, authorities and price impact are not checked. When the trader sells, the desk sells the same share. The take-profit, stop loss and trailing stop also run, as a backstop. One position per token at a time; no cap on how many tokens.'));
 
   // ---- Live session (built once)
   const budget = numInput(0.005, 10, 0.01), trades = numInput(1, 50, 1);
@@ -169,7 +162,7 @@ function render() {
     cell('Live stream', st.state || (st.connected ? 'connected' : 'offline'), st.connected ? `${st.subscribed}/${st.watching} subscribed · delay ${S.latencySec == null ? '—' : S.latencySec.toFixed(1) + ' s'}` : (st.lastErr || (st.state === 'connecting' ? 'opening the WebSocket to your RPC…' : S.watched.length ? 'retrying' : 'starts when you add a trader')), st.connected ? 'up' : st.state === 'connecting' ? '' : (S.watched.length ? 'dn' : '')),
     cell('Paper result', solf(P.netSol, 3), `${P.trades} trades · win rate ${P.winRate == null ? '—' : Math.round(P.winRate * 100) + '%'} · PF ${P.pf == null ? '—' : P.pf.toFixed(2)}`, cls(P.netSol)),
     cell('Live result', solf(L.netSol, 3), `${L.trades} trades · win rate ${L.winRate == null ? '—' : Math.round(L.winRate * 100) + '%'}`, cls(L.netSol)),
-    cell('Open', String(S.positions.length), `max ${C.maxOpen} · ${C.sizeSol} SOL each`),
+    cell('Open', String(S.positions.length), `${C.sizeSol} SOL each · no cap`),
     cell('Hot wallet', S.wallet.balanceSol == null ? '—' : solf(S.wallet.balanceSol, 3), S.wallet.address ? short(S.wallet.address) : 'no wallet key'));
 
   // ---- Your wallets

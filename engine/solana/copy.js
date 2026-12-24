@@ -28,6 +28,10 @@ const DEFAULTS = Object.freeze({
 const MAX_WALLETS = 15;               // one stream subscription each; the free Helius plan handles this
 const DONE_KEEP = 3000;
 const TX_RETRY_MS = [250, 500, 1000, 2000];
+// The owner chose: copy everything that can actually be sold. Only the honeypot check stays: a buy quote,
+// a sell-back quote, and a sell-back that keeps at least half the value (a 90% "tax" token is a honeypot
+// in practice). Mint/freeze authority, holder concentration and price impact are not checked.
+const HONEYPOT_ONLY = Object.freeze({ requireMintRevoked: false, requireFreezeRevoked: false, skipHolders: true, maxTop10ExLargestPct: 100, maxRoundTripLossPct: 50, maxImpactPct: 100 });
 const cleanLabel = (s) => String(s || '').replace(/[\x00-\x1f<>]/g, '').trim().slice(0, 32);
 
 /** Settings for the copy desk: the sniper's rules for shared keys, plus the copy-only keys. */
@@ -72,6 +76,8 @@ class CopyDesk extends CalloutSniper {
     this.watchErr = null; this.lastWatch = 0; this.latency = [];   // seconds from the leader's tx to our handling
     this.scores = new Map();
   }
+
+  safetyCfg() { return HONEYPOT_ONLY; }
 
   saveWatch() { this.store.save('copywatch', { done: [...this.done].slice(-DONE_KEEP) }); }
   flush() { super.flush(); this.saveWatch(); }
@@ -151,13 +157,11 @@ class CopyDesk extends CalloutSniper {
     const skip = (reason) => { this.note({ ...src, mint, stage: 'SKIPPED', reason }); return 'SKIPPED'; };
     if (sol(sw.lamports) < this.cfg.minLeaderSol) return skip(`leader bought only ${sol(sw.lamports).toFixed(3)} SOL (min ${this.cfg.minLeaderSol})`);
     if (this.positions.some((p) => p.mint === mint)) return skip('already holding this token');
-    if (this.seen.has(mint)) return skip('copied this token already in the last 7 days');
     if (!this.cfg.enabled) return skip('copy desk is off');
     const ageSec = (this.now() - sw.t) / 1000;
     if (ageSec > this.cfg.maxAgeSec) return skip(`seen ${Math.round(ageSec)} s after the leader (limit ${this.cfg.maxAgeSec} s)`);
     if (this.killed()) return skip('kill switch is tripped');
     const env = this.cfg.env;
-    if (this.positions.filter((p) => p.env === env).length >= this.cfg.maxOpen) return skip(`already ${this.cfg.maxOpen} open positions`);
     if (env === 'live') {
       const no = sessionAllows(this.session, this.cfg, this.now());
       if (no) { if (this.session && /expired|limit|budget/.test(no)) this.disarm(no); return skip(no); }
@@ -239,4 +243,4 @@ class CopyDesk extends CalloutSniper {
   }
 }
 
-module.exports = { CopyDesk, copyClamp, DEFAULTS, EXTRA_BOUNDS, MAX_WALLETS };
+module.exports = { CopyDesk, copyClamp, DEFAULTS, EXTRA_BOUNDS, MAX_WALLETS, HONEYPOT_ONLY };

@@ -40,7 +40,7 @@ async function runSafety(data, mint, lamports, cfg = SAFETY_DEFAULTS) {
       rep.freezeRevoked = info.freezeAuthority === null;
       if (c.requireMintRevoked && !rep.mintRevoked) reasons.push('mint authority NOT revoked (supply can be inflated)');
       if (c.requireFreezeRevoked && !rep.freezeRevoked) reasons.push('freeze authority NOT revoked (your tokens can be frozen)');
-      try {
+      if (!c.skipHolders) try {
         rep.top10ExLargest = topShare(await data.largestAccounts(mint), info.supply, 10, 1);
         if (rep.top10ExLargest == null) reasons.push('holder concentration unknown');
         else if (rep.top10ExLargest > c.maxTop10ExLargestPct) reasons.push(`top-10 holders (ex-pool) own ${rep.top10ExLargest.toFixed(1)}% > ${c.maxTop10ExLargestPct}%`);

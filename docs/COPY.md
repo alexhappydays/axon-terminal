@@ -14,7 +14,7 @@ Copying starts from the trader's next trade, never their history. Pausing and re
 Each trader is streamed live from your Solana RPC over a WebSocket (one `logsSubscribe` per wallet), so a trade is usually seen within about a second of landing. A backup check of every trader runs every 2 s in case the stream drops. The COPY screen shows the stream state and the median delay from the trader's trade to the desk acting on it. Set your RPC URL in Settings › API keys; a free Helius key is enough.
 
 ## Copying
-- **Trader buys:** the desk buys the same token with your size (0.25 SOL by default, hard cap 1 SOL), after the safety check. It skips buys under 0.2 SOL, buys it sees more than 20 s late, a token it already holds, and a token it copied in the last 7 days.
+- **Trader buys:** the desk buys the same token with your size (0.25 SOL by default, hard cap 1 SOL). The only token check is the honeypot check: the token must have a sell route that gives back at least half its value. Holder concentration, mint/freeze authorities and price impact are not checked. It skips buys under 0.2 SOL, buys it sees more than 20 s late, and a token it already holds. Tokens can be re-bought, and there is no cap on open positions.
 - **Trader sells:** the desk sells the same share of its position.
 - **Backstop:** the take-profit (150%, half sold), stop loss (30%) and 25% trailing stop also run.
 
