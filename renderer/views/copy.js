@@ -1,5 +1,4 @@
-// COPY: copies Solana wallets that buy early and are proven profitable (the wallet scout), plus wallets
-// you add. Everything comes from copy:status or the 'copy' push. Inputs are built ONCE in mount
+// COPY: copies the Solana wallets you add (address or a profile link containing it), streamed live. Everything comes from copy:status or the 'copy' push. Inputs are built ONCE in mount
 // (CLAUDE.md): a refresh only writes .value when the field is not focused and not being edited.
 import { h, mountKids, bus, state, invoke, registerView, toast, perFrame } from '../ui/core.js';
 
@@ -10,7 +9,7 @@ export const solf = (v, d = 4) => (v == null || !Number.isFinite(v) ? '—' : `$
 export const pct = (v, d = 1) => (v == null || !Number.isFinite(v) ? '—' : `${v > 0 ? '+' : ''}${v.toFixed(d)}%`);
 export const short = (m) => (m ? `${m.slice(0, 4)}…${m.slice(-4)}` : '');
 export const ago = (t, now = Date.now()) => { if (!t) return '—'; const s = Math.max(0, Math.round((now - t) / 1000)); return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m` : s < 86400 ? `${Math.floor(s / 3600)}h` : `${Math.floor(s / 86400)}d`; };
-export const ADDRESS_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+export const ADDRESS_RE = /[1-9A-HJ-NP-Za-km-z]{32,44}/;
 /** One-line summary of a wallet score (or why it failed). */
 export function scoreLine(r) {
   if (!r || !r.stats) return 'not scored yet';
@@ -27,13 +26,11 @@ export const FIELDS = [
   ['partialPct', 'Sell at target', '%', 0, 100, 5],
   ['trailPct', 'Trail the rest by', '%', 5, 80, 1],
   ['maxOpen', 'Max open positions', '', 1, 5, 1],
-  ['maxAuto', 'Auto wallets to copy', '', 1, 15, 1],
   ['slippageBps', 'Max slippage', 'bps', 50, 2500, 50],
   ['maxTop10Pct', 'Max top-10 holders', '%', 10, 100, 5],
   ['maxRoundTripLossPct', 'Max buy+sell loss', '%', 1, 30, 1],
   ['maxImpactPct', 'Max price impact', '%', 0.5, 20, 0.5],
-  ['pollSec', 'Check wallets every', 's', 2, 30, 1],
-  ['rpcPerMin', 'Scout RPC budget', '/min', 30, 600, 10],
+  ['pollSec', 'Backup check every', 's', 2, 30, 1],
 ];
 const STAGE_CLS = { BOUGHT: 'up', MIRRORED: 'up', UNSAFE: 'dn', FAILED: 'dn', UNKNOWN: 'dn', SKIPPED: 'dim', RETRY: 'dim' };
 
@@ -69,20 +66,20 @@ function mount(root) {
   root.appendChild(wrap);
   const note = h('span.vw-note');
   const body = h('div.vw-body');
-  mountKids(wrap, h('div.vw-bar', h('span.vw-code', 'COPY'), h('span.vw-title', 'Copy early, proven wallets → Jupiter · Solana'), note), body);
+  mountKids(wrap, h('div.vw-bar', h('span.vw-code', 'COPY'), h('span.vw-title', 'Copy the traders you choose → Jupiter · Solana'), note), body);
   const pane = h('div.vw-pane.on.cp-grid');
   body.appendChild(pane);
   const stats = h('section.vp.cp-stats', h('div.vstats'));
-  const wal = panel('Your wallets', 'cp-wal'), lead = panel('Scout: proven early wallets', 'cp-lead'), set = panel('Strategy', 'cp-set'), live = panel('Live session', 'cp-live');
+  const wal = panel('Traders you copy', 'cp-wal'), lead = panel('How to add a trader', 'cp-lead'), set = panel('Strategy', 'cp-set'), live = panel('Live session', 'cp-live');
   const pos = panel('Open positions', 'cp-pos'), feed = panel('Wallet activity', 'cp-feed'), done = panel('Closed trades', 'cp-done');
   pane.append(stats, wal.el, lead.el, set.el, live.el, pos.el, feed.el, done.el);
 
   // ---- Your wallets (built once)
-  const addr = h('input', { type: 'text', placeholder: 'Solana wallet address', autocomplete: 'off', spellcheck: 'false' });
+  const addr = h('input', { type: 'text', placeholder: 'Wallet address or profile link (Axiom, GMGN, Solscan…)', autocomplete: 'off', spellcheck: 'false', maxlength: 300 });
   const label = h('input', { type: 'text', placeholder: 'Label (optional)', maxlength: 32, autocomplete: 'off' });
   const add = h('button.btn.primary', 'Add & copy'), check = h('button.btn', 'Check first');
   const verdict = h('div.cp-verdict.dim');
-  const valid = () => { const a = addr.value.trim(); if (!ADDRESS_RE.test(a)) { toast('enter a Solana wallet address', 'error'); return null; } return a; };
+  const valid = () => { const a = addr.value.trim(); if (!a) { toast('paste a wallet address or profile link', 'error'); return null; } return a; };
   add.addEventListener('click', async () => { const a = valid(); if (!a) return; const r = await act('copy:wallet', { action: 'add', address: a, label: label.value.trim() }, 'Wallet added'); if (r && r.ok !== false) { addr.value = ''; label.value = ''; } });
   check.addEventListener('click', async () => {
     const a = valid(); if (!a) return;
@@ -97,15 +94,16 @@ function mount(root) {
     act('copy:wallet', { action, address: b.dataset.w }, action === 'remove' ? 'Removed' : 'Saved');
   });
   wal.body.append(h('div.cp-add', addr, label, add, check), verdict, list,
-    h('div.mm-foot.dim', 'Wallets you add are copied whatever their score; the score is shown so you can judge. "Check first" scores a wallet on its last ~150 transactions without adding it. The desk only starts copying from the wallet\'s next trade, never its history.'));
+    h('div.mm-foot.dim', '"Check first" scores a wallet on its last ~150 transactions (what a copier would have made) without adding it. Copying starts from the wallet\'s next trade, never its history; pausing and resuming also starts from now.'));
 
-  // ---- Scout (built once, rows re-rendered)
-  const scoutNow = h('button.btn', 'Scan now');
-  scoutNow.addEventListener('click', () => act('copy:scout', null, 'Scout scan started'));
+  // ---- How to add a trader + live stream state
   const scoutState = h('div.sn-livestate');
-  const leadList = h('div.cp-list');
-  lead.body.append(scoutState, leadList, h('div.sn-actions', scoutNow),
-    h('div.mm-foot.dim', 'How wallets are found: tokens under 45 minutes old are scanned and their first buyers recorded (buyers in the creation second are skipped: bundles and bots). 6 and 24 hours later the desk checks which tokens rose 3x or more. Wallets early in at least 2 of those winners are scored on their last 150 transactions, on what COPYING them would have earned (buying ~8% higher, selling ~4% lower, fees, trades under 45 s counted as losses), and must pass every gate. Promoted wallets are copied on paper first; a wallet whose copies lose over 6 trades is dropped.'));
+  lead.body.append(scoutState,
+    h('ol.cp-how',
+      h('li', h('b', 'Axiom: '), 'open a trade by the trader (their profile, or the Trades tab of a token), click their wallet, and copy the address. Axiom usernames cannot be looked up: the wallet address is what trades.'),
+      h('li', h('b', 'GMGN, Photon, Solscan, Birdeye, DexScreener: '), 'paste the address or the whole profile link; the address is read out of it.'),
+      h('li', h('b', 'Check first, '), 'then add. Start on paper and watch the per-trader result in the list.')),
+    h('div.mm-foot.dim', 'Speed: each trader is streamed live from your Solana RPC (WebSocket), so a trade is usually seen within about a second of landing; a backup check runs every few seconds in case the stream drops. Your RPC URL is set in Settings › API keys (a free Helius key works).'));
 
   // ---- Strategy (built once)
   const inputs = new Map();
@@ -113,20 +111,17 @@ function mount(root) {
   enabled.addEventListener('change', () => act('copy:config', { enabled: enabled.checked }, enabled.checked ? 'Copy desk on' : 'Copy desk off'));
   const env = h('select', h('option', { value: 'paper' }, 'Paper'), h('option', { value: 'live' }, 'Live (needs arming)'));
   env.addEventListener('change', () => act('copy:config', { env: env.value }, `Copy desk: ${env.value}`));
-  const autoCopy = h('input', { type: 'checkbox' }), scout = h('input', { type: 'checkbox' });
-  autoCopy.addEventListener('change', () => act('copy:config', { autoCopy: autoCopy.checked }, autoCopy.checked ? 'Copying promoted wallets' : 'Only your wallets'));
-  scout.addEventListener('change', () => act('copy:config', { scout: scout.checked }, scout.checked ? 'Scout on' : 'Scout off'));
   const mintRev = h('input', { type: 'checkbox' }), frzRev = h('input', { type: 'checkbox' });
   mintRev.addEventListener('change', () => act('copy:config', { requireMintRevoked: mintRev.checked }, 'saved'));
   frzRev.addEventListener('change', () => act('copy:config', { requireFreezeRevoked: frzRev.checked }, 'saved'));
-  for (const [k, el] of [['enabled', enabled], ['env', env], ['autoCopy', autoCopy], ['scout', scout], ['requireMintRevoked', mintRev], ['requireFreezeRevoked', frzRev]]) inputs.set(k, el);
+  for (const [k, el] of [['enabled', enabled], ['env', env], ['requireMintRevoked', mintRev], ['requireFreezeRevoked', frzRev]]) inputs.set(k, el);
   const fields = FIELDS.map(([k, lbl, unit, min, max, step]) => {
     const el = numInput(min, max, step);
     el.addEventListener('change', async () => { await act('copy:config', { [k]: Number(el.value) }, `${lbl} saved`); delete el.dataset.dirty; });
     inputs.set(k, el);
     return field(lbl, el, unit);
   });
-  set.body.append(h('div.mm-params', field('Copy desk', enabled, 'on'), field('Mode', env), field('Copy promoted wallets', autoCopy), field('Scout for wallets', scout), ...fields, field('Require mint revoked', mintRev), field('Require freeze revoked', frzRev)),
+  set.body.append(h('div.mm-params', field('Copy desk', enabled, 'on'), field('Mode', env), ...fields, field('Require mint revoked', mintRev), field('Require freeze revoked', frzRev)),
     h('div.mm-foot.dim', 'When a copied wallet buys, the desk buys the same token with your size after the safety check (sell route, buy+sell loss, price impact, holders, authorities). When it sells, the desk sells the same share of its position. The take-profit, stop loss and trailing stop also run, as a backstop. One position per token; a token already copied in the last 7 days is not bought again.'));
 
   // ---- Live session (built once)
@@ -144,7 +139,7 @@ function mount(root) {
     const f = e.target.closest('button[data-flatten]'); if (f) act('copy:flatten', { env: f.dataset.flatten }, 'Selling all');
   });
 
-  V.els = { note, stats: stats.firstChild, list, scoutState, leadList, lead, wal, inputs, liveState, pos, feed, done };
+  V.els = { note, stats: stats.firstChild, list, scoutState, lead, wal, inputs, liveState, pos, feed, done };
 }
 
 const schedule = perFrame(() => { if (V.visible && V.dirty) { V.dirty = false; try { render(); } catch (e) { console.error('[copy]', e); } } });
@@ -160,7 +155,7 @@ function hide() { V.visible = false; clearInterval(V.timer); V.timer = null; }
 function render() {
   const E = V.els, S = state.copy, now = Date.now();
   if (!S || !S.cfg) { mountKids(E.stats, h('div.vstat', h('span', 'Copy desk'), h('b', 'loading…'))); return; }
-  const C = S.cfg, sess = S.session, sc = S.scout || {};
+  const C = S.cfg, sess = S.session, st = S.stream || {};
   const cls = (v) => (v == null ? '' : v >= 0 ? 'up' : 'dn');
   mountKids(E.note,
     h(`b.mm-env.${C.env === 'live' ? 'live' : 'paper'}`, C.env === 'live' ? (sess ? 'LIVE · ARMED' : 'LIVE · NOT ARMED') : 'PAPER'),
@@ -169,8 +164,8 @@ function render() {
   const cell = (k, v, sub, c = '') => h('div.vstat', h('span', k), h(`b${c ? '.' + c : ''}`, v), h('small', sub || ''));
   const P = S.perf.paper, L = S.perf.live;
   mountKids(E.stats,
-    cell('Watching', String(S.watched.length), S.watchErr ? `RPC: ${S.watchErr}` : (S.lastWatch ? `checked ${ago(S.lastWatch, now)} ago` : 'starting…'), S.watchErr ? 'dn' : ''),
-    cell('Scout', `${(sc.promoted || []).length} proven`, `${sc.tokens || 0} tokens scanned · ${sc.ran || 0} ran · ${sc.candidates || 0} candidates`),
+    cell('Copying', `${S.watched.length} trader${S.watched.length === 1 ? '' : 's'}`, S.watchErr ? `RPC: ${S.watchErr}` : (S.lastWatch ? `backup check ${ago(S.lastWatch, now)} ago` : 'starting…'), S.watchErr ? 'dn' : ''),
+    cell('Live stream', st.connected ? 'connected' : (S.watched.length ? 'reconnecting' : 'idle'), st.connected ? `${st.subscribed}/${st.watching} subscribed · delay ${S.latencySec == null ? '—' : S.latencySec.toFixed(1) + ' s'}` : (st.lastErr || 'starts when you add a trader'), st.connected ? 'up' : (S.watched.length ? 'dn' : '')),
     cell('Paper result', solf(P.netSol, 3), `${P.trades} trades · win rate ${P.winRate == null ? '—' : Math.round(P.winRate * 100) + '%'} · PF ${P.pf == null ? '—' : P.pf.toFixed(2)}`, cls(P.netSol)),
     cell('Live result', solf(L.netSol, 3), `${L.trades} trades · win rate ${L.winRate == null ? '—' : Math.round(L.winRate * 100) + '%'}`, cls(L.netSol)),
     cell('Open', String(S.positions.length), `max ${C.maxOpen} · ${C.sizeSol} SOL each`),
@@ -184,20 +179,12 @@ function render() {
     td(w.score ? scoreLine(w.score) : 'not scored', `l ${w.score ? (w.score.pass ? 'up' : 'dim') : 'dim'}`),
     td(h('span', h('button.btn.xs', { 'data-w': w.address, 'data-act': 'toggle' }, w.enabled ? 'Pause' : 'Resume'), ' ', h('button.btn.xs', { 'data-w': w.address, 'data-act': 'remove' }, 'Remove'))),
   ))))
-    : h('div.mm-empty.dim', 'No wallets of your own yet. Paste one above.'));
+    : h('div.mm-empty.dim', 'No traders yet. Paste a wallet address or profile link above.'));
 
-  // ---- Scout
-  mountKids(E.scoutState,
-    h('div', h(`b.${sc.busy ? 'up' : 'dim'}`, C.scout ? (sc.busy ? 'Scanning' : 'Idle') : 'Off'), ` · ${sc.lastCycle ? `last run ${ago(sc.lastCycle, now)} ago` : 'first run within a minute'} · ${sc.scannedToday || 0}/${sc.perDay || 0} tokens today · ${sc.pending || 0} awaiting outcome`),
-    sc.lastErr ? h('div.dn', sc.lastErr) : null);
-  E.lead.meta.textContent = `${(S.leaders || []).length} proven`;
-  mountKids(E.leadList, (S.leaders || []).length ? h('table.vt', h('thead', h('tr', h('th.l', 'Wallet'), h('th', 'Score'), h('th', 'Hits'), h('th.l', 'Record'), h('th', 'Copied'), h('th', ''))),
-    h('tbody', ...S.leaders.slice(0, 20).map((l) => h('tr',
-      td(short(l.address), 'l mono'), td(l.score.toFixed(1)), td(String(l.hits || 0)),
-      td(scoreLine({ pass: true, stats: l.stats }).replace('PASS · ', ''), 'l dim'),
-      td(l.perf ? `${l.perf.trades} · ${solf(l.perf.netSol, 3)}` : '—', l.perf ? cls(l.perf.netSol) : 'dim'),
-      td(l.demoted ? 'dropped' : l.watching ? 'copying' : 'standby', l.demoted ? 'dn' : l.watching ? 'up' : 'dim')))))
-    : h('div.mm-empty.dim', C.scout ? 'No wallet has passed every gate yet. The scout needs about a day of live data before the first outcomes come in.' : 'The scout is off.'));
+  // ---- Stream detail
+  mountKids(E.scoutState, h('div', h(`b.${st.connected ? 'up' : 'dim'}`, st.connected ? 'Streaming live' : 'Stream offline'),
+    st.connected ? ` · ${st.events || 0} trader transactions seen` : ` · ${st.lastErr || 'add a trader to start'}`));
+  E.lead.meta.textContent = '';
 
   // ---- Live session
   mountKids(E.liveState, sess

@@ -1,21 +1,12 @@
 'use strict';
-// WALLET SCOUT for the copy desk: finds Solana wallets that buy tokens EARLY and are proven profitable
-// on live on-chain data, using only free sources (your Solana RPC plus DexScreener).
+// Wallet helpers for the copy desk: read a wallet's swaps from parsed transactions, turn them into
+// round trips, and score a wallet on what COPYING it would have earned (late entry, worse exit, fees),
+// for the "Check first" button. Also pulls a wallet address out of whatever the user pastes.
 //
-// 1. Early buyers: tokens under maxTokenAgeMin minutes old (DexScreener discovery feeds) are scanned
-//    once. Their first buyers are read from the chain. Buyers in the creation second are skipped
-//    (deployer bundles and bots are not copyable).
-// 2. Outcomes: 6 h and 24 h later the token's price is compared with the price at the scan. A token
-//    that reached runMultiple x is a "hit" for its early buyers.
-// 3. Backfill: a wallet early in at least minHits winners has its last ~150 transactions parsed into
-//    round trips and scored on what COPYING it would have earned (late entry, worse exit, fees), not
-//    on its own PnL.
-// 4. Promotion: wallets passing every gate are offered to the copy desk, best score first. The desk
-//    then tracks each copied wallet's paper results and demotes wallets that lose (forward proof).
-//
-// Rules: chain data is untrusted (only mints and amounts are read). An RPC or DexScreener error is not
-// evidence about a wallet or token: the item is retried later, never scored as a loss.
+// Rules: chain data is untrusted (only mints and amounts are read). An RPC error is not evidence about
+// a wallet: the check reports "try again", never a score.
 const { SOL_MINT, USDC_MINT } = require('./data');
+const { isAddress } = require('./signer');
 
 const USDT_MINT = 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB';
 const QUOTES = new Set([SOL_MINT, USDC_MINT, USDT_MINT]);
@@ -59,12 +50,6 @@ function parseSwap(tx, wallet, minLamports = 1_000_000n) {
   if (dTok > 0n && solDelta < -minLamports) return { sig, t, mint, side: 'buy', tokens: dTok, lamports: -solDelta, preTokens: v.pre, postTokens: v.post, decimals: v.decimals };
   if (dTok < 0n && solDelta > minLamports) return { sig, t, mint, side: 'sell', tokens: -dTok, lamports: solDelta, preTokens: v.pre, postTokens: v.post, decimals: v.decimals };
   return null;
-}
-
-/** Fee payer (first signer) of a parsed transaction. */
-function feePayer(tx) {
-  const k = tx && tx.transaction && tx.transaction.message && tx.transaction.message.accountKeys;
-  return k && k.length ? keyOf(k[0]) : null;
 }
 
 // ------------------------------------------------------------------ round trips + score (pure)
@@ -148,165 +133,37 @@ function scoreWallet(swaps, createdAt = new Map(), now = Date.now(), g = GATES) 
   return { stats, score, pass: fails.length === 0, fails };
 }
 
-// ------------------------------------------------------------------ scout (I/O)
-const SCOUT = Object.freeze({ maxTokenAgeMin: 45, minLiqUsd: 5000, tokensPerCycle: 4, tokensPerDay: 60, earlyTx: 60, runMultiple: 3, minHits: 2, backfillTx: 150, rescoreHours: 24, cycleMin: 5 });
-
-/** Token-bucket limiter: at most `perMin` RPC calls a minute. */
-class Limiter {
-  constructor(perMin, now = Date.now) { this.perMin = perMin; this.now = now; this.t = []; }
-  async take(sleep = (ms) => new Promise((r) => setTimeout(r, ms))) {
-    for (;;) {
-      const n = this.now(); this.t = this.t.filter((x) => n - x < MIN);
-      if (this.t.length < this.perMin) { this.t.push(n); return; }
-      await sleep(Math.max(50, MIN - (n - this.t[0])));
-    }
-  }
+// ------------------------------------------------------------------ input + on-demand check
+/**
+ * The wallet address in what the user pasted: a bare address, or a profile/explorer link that contains
+ * one (Axiom, GMGN, Solscan, Birdeye, DexScreener, Photon, BullX...). Axiom usernames and referral codes
+ * cannot be turned into a wallet: Axiom publishes no lookup, so they are refused with a hint.
+ * Returns { address } or { error }.
+ */
+function extractAddress(input) {
+  const s = String(input || '').trim();
+  if (!s) return { error: 'paste a Solana wallet address' };
+  const found = (s.match(/[1-9A-HJ-NP-Za-km-z]{32,44}/g) || []).filter((x) => isAddress(x));
+  const uniq = [...new Set(found)];
+  if (uniq.length === 1) return { address: uniq[0] };
+  if (uniq.length > 1) return { error: 'that contains more than one address: paste just the trader\'s wallet' };
+  if (/^@?[A-Za-z0-9_.-]{2,32}$/.test(s) || /axiom\.trade\/@/i.test(s)) return { error: 'that looks like a username or referral code; copy trading needs the trader\'s Solana wallet address (on Axiom: open their trade, click the wallet, copy the address)' };
+  return { error: 'no Solana wallet address found in that' };
 }
 
-class WalletScout {
-  constructor({ store, data, log = () => {}, now = Date.now, rpcPerMin = () => 120, sleep }) {
-    Object.assign(this, { store, data, log, now, rpcPerMin });
-    this.sleep = sleep;
-    const d = store.load('copyscout', null) || {};
-    this.tokens = d.tokens && typeof d.tokens === 'object' ? d.tokens : {};       // mint -> { scannedAt, created, px, buyers:[w], outcome:{h6,h24}, ran }
-    this.wallets = d.wallets && typeof d.wallets === 'object' ? d.wallets : {};   // wallet -> { hits, seen:[mint], scoredAt, result }
-    this.day = d.day || { d: null, n: 0 };
-    this.busy = false; this.lastCycle = 0; this.lastErr = null;
-    this.limiter = new Limiter(rpcPerMin(), now);
-  }
-  save() { this.store.save('copyscout', { tokens: this.tokens, wallets: this.wallets, day: this.day }); }
-  async rpc(fn) { this.limiter.perMin = this.rpcPerMin(); await this.limiter.take(this.sleep); return fn(); }
-
-  /** Passing wallets, best first. */
-  promoted() {
-    return Object.entries(this.wallets).filter(([, w]) => w.result && w.result.pass)
-      .map(([address, w]) => ({ address, score: w.result.score, stats: w.result.stats, hits: w.hits, scoredAt: w.scoredAt }))
-      .sort((a, b) => b.score - a.score);
-  }
-
-  /** One discovery + outcome + scoring pass. Safe to call often: it runs at most every cycleMin. */
-  async cycle(force = false) {
-    if (this.busy || (!force && this.now() - this.lastCycle < SCOUT.cycleMin * MIN)) return;
-    this.busy = true; this.lastCycle = this.now();
-    try {
-      await this.scanYoungTokens();
-      await this.checkOutcomes();
-      await this.scoreCandidates();
-      this.prune();
-      this.lastErr = null;
-    } catch (e) { this.lastErr = String(e.message || e).slice(0, 160); this.log('warn', `[copy] scout: ${this.lastErr}`); }
-    finally { this.busy = false; this.save(); }
-  }
-
-  async scanYoungTokens() {
-    const today = new Date(this.now()).toISOString().slice(0, 10);
-    if (this.day.d !== today) this.day = { d: today, n: 0 };
-    if (this.day.n >= SCOUT.tokensPerDay) return;
-    let mints = [];
-    try { mints = [...new Set([...(await this.data.discover()), ...(await this.data.trending())])]; } catch { return; }
-    mints = mints.filter((m) => !this.tokens[m]).slice(0, 90);
-    if (!mints.length) return;
-    let pairs;
-    try { pairs = await this.data.bestPairs(mints); } catch { return; }
-    const young = [...pairs.values()]
-      .filter((p) => p.created && this.now() - p.created <= SCOUT.maxTokenAgeMin * MIN && (p.liq || 0) >= SCOUT.minLiqUsd && p.priceUsd > 0)
-      .sort((a, b) => (b.vol && b.vol.h1 || 0) - (a.vol && a.vol.h1 || 0))
-      .slice(0, Math.min(SCOUT.tokensPerCycle, SCOUT.tokensPerDay - this.day.n));
-    for (const p of young) {
-      const buyers = await this.earlyBuyers(p.mint, p.created);
-      if (buyers == null) continue;                    // RPC trouble: try again next cycle
-      this.tokens[p.mint] = { scannedAt: this.now(), created: p.created, px: p.priceUsd, symbol: p.symbol, buyers, outcome: {}, ran: null };
-      this.day.n++;
-      for (const w of buyers) {
-        const r = this.wallets[w] || (this.wallets[w] = { hits: 0, seen: [] });
-        if (!r.seen.includes(p.mint)) r.seen.push(p.mint);
-        if (r.seen.length > 50) r.seen = r.seen.slice(-50);
-      }
+/** Scores one wallet from its last `limit` transactions. Null when the RPC could not be read. */
+async function evaluateWallet(data, addr, { now = Date.now(), limit = 150 } = {}) {
+  try {
+    const sigs = (await data.signatures(addr, { limit })).filter((s) => !s.err);
+    const swaps = [];
+    for (const s of sigs) {
+      const sw = parseSwap(await data.tx(s.signature), addr);
+      if (sw) swaps.push(sw);
     }
-  }
-
-  /** Distinct first buyers of a young token (fee payers of its earliest swaps), or null on RPC trouble. */
-  async earlyBuyers(mint, created) {
-    try {
-      const sigs = await this.rpc(() => this.data.signatures(mint, { limit: 1000 }));
-      const oldest = sigs.filter((s) => !s.err).reverse().slice(0, SCOUT.earlyTx);
-      const out = [];
-      for (const s of oldest) {
-        if (s.blockTime != null && s.blockTime * 1000 <= created + 2000) continue;   // creation bundle / bots
-        const tx = await this.rpc(() => this.data.tx(s.signature));
-        const w = feePayer(tx);
-        if (!w || out.includes(w)) continue;
-        const sw = parseSwap(tx, w);
-        if (sw && sw.side === 'buy' && sw.mint === mint) out.push(w);
-      }
-      return out;
-    } catch (e) { this.log('warn', `[copy] early buyers of ${mint.slice(0, 6)}: ${String(e.message).slice(0, 80)}`); return null; }
-  }
-
-  async checkOutcomes() {
-    const due = Object.entries(this.tokens).filter(([, t]) => t.ran == null && ((!t.outcome.h6 && this.now() - t.scannedAt >= 6 * HOUR) || (!t.outcome.h24 && this.now() - t.scannedAt >= DAY)));
-    if (!due.length) return;
-    let pairs;
-    try { pairs = await this.data.bestPairs(due.map(([m]) => m)); } catch { return; }   // no evidence: retry later
-    for (const [m, t] of due) {
-      const p = pairs.get(m);
-      const mult = p && p.priceUsd > 0 && t.px > 0 ? p.priceUsd / t.px : 0;   // delisted / rugged -> 0
-      if (!t.outcome.h6 && this.now() - t.scannedAt >= 6 * HOUR) t.outcome.h6 = mult;
-      if (this.now() - t.scannedAt >= DAY) t.outcome.h24 = mult;
-      const best = Math.max(t.outcome.h6 || 0, t.outcome.h24 || 0);
-      if (best >= SCOUT.runMultiple) t.ran = true;
-      else if (t.outcome.h24 != null) t.ran = false;
-      if (t.ran) for (const w of t.buyers) if (this.wallets[w]) this.wallets[w].hits = (this.wallets[w].hits || 0) + 1;
-    }
-  }
-
-  async scoreCandidates() {
-    const due = Object.entries(this.wallets)
-      .filter(([, w]) => (w.hits || 0) >= SCOUT.minHits && (!w.scoredAt || this.now() - w.scoredAt >= SCOUT.rescoreHours * HOUR))
-      .sort((a, b) => b[1].hits - a[1].hits).slice(0, 2);
-    for (const [addr, w] of due) {
-      const r = await this.evaluate(addr);
-      if (r) { w.result = r; w.scoredAt = this.now(); this.log('info', `[copy] scored ${addr.slice(0, 6)}: ${r.pass ? `PASS score ${r.score.toFixed(1)}` : `no (${r.fails[0]})`}`); }
-    }
-  }
-
-  /** Full evaluation of one wallet from its recent history (also used for manual wallets). Null on RPC trouble. */
-  async evaluate(addr) {
-    try {
-      const sigs = (await this.rpc(() => this.data.signatures(addr, { limit: SCOUT.backfillTx }))).filter((s) => !s.err);
-      const swaps = [];
-      for (const s of sigs) {
-        const tx = await this.rpc(() => this.data.tx(s.signature));
-        const sw = parseSwap(tx, addr);
-        if (sw) swaps.push(sw);
-      }
-      const mints = [...new Set(swaps.map((s) => s.mint))];
-      const createdAt = new Map();
-      try { for (const [m, p] of await this.data.bestPairs(mints)) if (p.created) createdAt.set(m, p.created); } catch { /* early check then reads '?' */ }
-      const r = scoreWallet(swaps, createdAt, this.now());
-      return { ...r, txRead: sigs.length };
-    } catch (e) { this.log('warn', `[copy] evaluate ${addr.slice(0, 6)}: ${String(e.message).slice(0, 80)}`); return null; }
-  }
-
-  prune() {
-    const cut = this.now() - 14 * DAY;
-    for (const [m, t] of Object.entries(this.tokens)) if (t.scannedAt < cut) delete this.tokens[m];
-    const ws = Object.entries(this.wallets);
-    if (ws.length > 5000) {
-      ws.sort((a, b) => (a[1].hits || 0) - (b[1].hits || 0));
-      for (const [w, r] of ws.slice(0, ws.length - 5000)) if (!(r.result && r.result.pass)) delete this.wallets[w];
-    }
-  }
-
-  status() {
-    const tokens = Object.values(this.tokens);
-    return {
-      busy: this.busy, lastCycle: this.lastCycle, lastErr: this.lastErr, scannedToday: this.day.n, perDay: SCOUT.tokensPerDay,
-      tokens: tokens.length, ran: tokens.filter((t) => t.ran).length, pending: tokens.filter((t) => t.ran == null).length,
-      candidates: Object.values(this.wallets).filter((w) => (w.hits || 0) >= SCOUT.minHits).length,
-      tracked: Object.keys(this.wallets).length, promoted: this.promoted().slice(0, 30), gates: GATES, model: COPY_MODEL, scout: SCOUT,
-    };
-  }
+    const createdAt = new Map();
+    try { for (const [m, p] of await data.bestPairs([...new Set(swaps.map((x) => x.mint))])) if (p.created) createdAt.set(m, p.created); } catch { /* early share then reads "?" */ }
+    return { ...scoreWallet(swaps, createdAt, now), txRead: sigs.length, swaps: swaps.length };
+  } catch { return null; }
 }
 
-module.exports = { parseSwap, feePayer, roundTrips, copyReturn, scoreWallet, WalletScout, Limiter, GATES, COPY_MODEL, SCOUT };
+module.exports = { parseSwap, roundTrips, copyReturn, scoreWallet, extractAddress, evaluateWallet, GATES, COPY_MODEL };

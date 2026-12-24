@@ -22,10 +22,11 @@ Lessons from bugs already found in this codebase. Each has a regression test.
 - The Telegram session is a login to the user's account: engine -> main only (`savesecret`), stored with safeStorage; `keys:set` from the window may only clear it. Never send it to the renderer, logs or audit.
 - Same live rules as the desk: never re-send an unknown swap (reconcile from the token balance); one sell path per position (`exiting` lock); a feed error is not evidence about a token.
 
-## Copy desk (engine/solana/copy.js, wallets.js)
+## Copy desk (engine/solana/copy.js, wallets.js, stream.js)
+- **Manual traders only**: the user adds wallets (an address, or a profile link it is extracted from by `extractAddress`); there is no auto-discovery. Axiom usernames cannot be resolved to wallets.
 - **A wallet's transaction is untrusted data**: only the mint and amounts are read (`parseSwap`); our size, limits and settings never come from it. Ambiguous txs (two tokens moved, stablecoin legs, transfers) are ignored.
-- **Start from now**: a newly watched wallet's history is never copied; the first poll only sets its cursor. An RPC error or a not-yet-available tx is not evidence: nothing is bought or sold and the poll retries from the same signature. Test: `test/copy.test.js`.
-- **Score what a COPIER earns** (`copyReturn`: late entry, worse exit, fees, sub-45 s trades as losses), never the wallet's own PnL alone. Every gate in `GATES` must pass before the scout promotes a wallet; auto wallets are dropped after `DEMOTE.minTrades` losing copies. Manual wallets are never auto-dropped.
+- **Start from now**: trades from before a wallet was added or resumed (`since`) are never copied. Every signature is handled once (`done`), whether the stream or the backup poll saw it first. A tx the node has not served yet or an RPC error is not evidence: nothing is bought or sold and the poll retries it. Leader trades go through one queue (`enqueue`) so a buy and its sell are never reordered. Test: `test/copy.test.js`.
+- **The stream URL holds the RPC key**: `stream.js` never logs it or sends it to the renderer. One `logsSubscribe` per wallet (mentions takes one address).
 - Execution reuses `CalloutSniper` (`kind: 'copy'`): same live session gate, hard cap, never re-send, one sell path per position. Mirrored sells go through `exit()` and run even when the desk is off. Wallet lists change only through `copy:wallet`.
 
 ## Stock swing desk (engine/stocks/swing)

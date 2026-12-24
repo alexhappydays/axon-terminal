@@ -459,8 +459,8 @@ class Engine extends EventEmitter {
       emit: (type, d) => { if (type === 'alert') { if (this.alerts) this.alerts.send(d.kind, d.title, d.body); } else this.push('snipe', { ...d, tg: this.tg ? this.tg.status() : null }); },
       audit: (what, d) => { if (this.audit) this.audit.write('decision', { what, ...d }); }, log: (lvl, msg) => this.log(lvl, msg),
     });
-    // COPY DESK: copies wallets that buy early and are proven profitable on live on-chain data (the wallet
-    // scout) plus wallets you add; paper by default, live only in a session you arm (engine/solana/copy.js).
+    // COPY DESK: copies the wallets you add, streamed live from your RPC; paper by default, live only in a
+    // session you arm (engine/solana/copy.js).
     this.copy = new (require('./solana/copy').CopyDesk)({
       store: this.store, desk: this.meme, killed: () => !!this.control.killed, liveAllowed: !this.env.headless,
       emit: (type, d) => { if (type === 'alert') { if (this.alerts) this.alerts.send(d.kind, d.title, d.body); } else this.push('copy', d); },

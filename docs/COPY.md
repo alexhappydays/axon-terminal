@@ -1,31 +1,23 @@
 # Copy desk
 
-Copies Solana wallets that buy tokens early and are proven profitable on live on-chain data, plus wallets you add yourself. Paper by default; live only inside a session you arm.
+Copies the Solana traders you choose: when one buys a token, the desk buys it with your size; when they sell part or all of it, the desk sells the same share. Paper by default; live only inside a session you arm.
 
-## How wallets are found (free: your Solana RPC + DexScreener)
-1. Every 5 minutes the scout takes new tokens from DexScreener's discovery feeds and GeckoTerminal trending, and picks those under 45 minutes old with at least $5k liquidity (4 a cycle, 60 a day).
-2. For each, it reads the first ~60 transactions and records the wallets that bought. Buyers in the creation second are skipped: deployer bundles and bots cannot be copied.
-3. 6 and 24 hours later it checks each token's price. A token at 3x or more of the price at the scan is a winner.
-4. Wallets early in 2 or more winners are scored on their last 150 transactions.
+## Adding a trader
+Copy trading needs the trader's **Solana wallet address**. That's what actually trades.
+- **Axiom:** open a trade by the trader (their profile, or the Trades tab of a token), click their wallet and copy the address. Axiom usernames and referral codes can't be looked up, because Axiom publishes no lookup.
+- **GMGN, Photon, Solscan, Birdeye, DexScreener:** paste the address, or the whole profile link; the address is read out of it.
+- **Check first** scores a wallet on its last ~150 transactions by what a copier would have made: buying ~8% higher, selling ~4% lower, 1% fees each side, and trades under 45 s counted as losses. It shows whether the wallet buys early, how fast it trades and whether one trade carries its record.
 
-## The score (what a copier would have earned)
-Each closed round trip is re-priced as a follower would get it: buy 8% higher, sell 4% lower, 1% fees each side; a trade held under 45 s counts as a 15% loss (too fast to copy). A wallet is promoted only if, over 14 days, it has:
-- at least 8 closed trades and at least +2 SOL net
-- a win rate of 35% or more, and at least +10% a trade for a copier
-- no single trade worth more than 60% of its profit
-- a median hold of at least 60 s, and no more than 60 buys a day (not a bot)
-- a first buy within 60 minutes of the token's launch in at least half of the tokens it traded
+Copying starts from the trader's next trade, never their history. Pausing and resuming also starts from now. Up to 15 traders.
 
-## Forward proof
-Promoted wallets are copied on paper. A wallet whose copies lose over 6 trades is dropped. Your own wallets are copied whatever their score; "Check first" scores any wallet before you add it.
+## Speed
+Each trader is streamed live from your Solana RPC over a WebSocket (one `logsSubscribe` per wallet), so a trade is usually seen within about a second of landing. A backup check of every trader runs every 2 s in case the stream drops. The COPY screen shows the stream state and the median delay from the trader's trade to the desk acting on it. Set your RPC URL in Settings › API keys; a free Helius key is enough.
 
 ## Copying
-The desk polls each watched wallet (yours first, then up to 8 promoted ones; 15 at most) every 4 s.
-- **Leader buys:** the desk buys the same token with your size (0.25 SOL by default; hard cap 1 SOL) after the safety check. It skips buys under 0.2 SOL, buys it sees more than 30 s late, a token it holds already, and a token it copied in the last 7 days.
-- **Leader sells:** the desk sells the same share of its position.
+- **Trader buys:** the desk buys the same token with your size (0.25 SOL by default, hard cap 1 SOL), after the safety check. It skips buys under 0.2 SOL, buys it sees more than 20 s late, a token it already holds, and a token it copied in the last 7 days.
+- **Trader sells:** the desk sells the same share of its position.
 - **Backstop:** the take-profit (150%, half sold), stop loss (30%) and 25% trailing stop also run.
 
-## Limits and honesty
-- You always buy after the leader, so expect worse results than the leader's own.
-- Wallets that know they are followed can sell into their followers. The safety check and the forward paper record are the defence.
-- RPC use: about one call a wallet every 4 s, plus the scout's budget (120 a minute by default). A free Helius key covers this.
+## Limits
+- You always buy after the trader, at a worse price.
+- Traders who know they are followed can sell into their followers. Watch each trader's copied result in the list, and run on paper first.

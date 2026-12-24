@@ -60,7 +60,7 @@ const CHANNELS = Object.freeze([
   'overnight:status', 'overnight:config', 'overnight:approve', 'ibkr:status', 'ibkr:validate',
   'trend:status', 'trend:config',
   'snipe:status', 'snipe:config', 'snipe:arm', 'snipe:disarm', 'snipe:sell', 'snipe:flatten',
-  'copy:status', 'copy:config', 'copy:wallet', 'copy:evaluate', 'copy:scout', 'copy:arm', 'copy:disarm', 'copy:sell', 'copy:flatten',
+  'copy:status', 'copy:config', 'copy:wallet', 'copy:evaluate', 'copy:arm', 'copy:disarm', 'copy:sell', 'copy:flatten',
   'tg:code', 'tg:verify', 'tg:channels', 'tg:connect', 'tg:logout',
   'swing:status', 'swing:config', 'swing:scan', 'swing:approve', 'swing:flatten', 'swing:reset', 'swing:t212',
   'open:external', 'win',
@@ -313,19 +313,18 @@ const VALIDATORS = {
   'snipe:status': (a) => none(a, 'snipe:status'),
   'copy:status': (a) => none(a, 'copy:status'),
   'copy:disarm': (a) => none(a, 'copy:disarm'),
-  'copy:scout': (a) => none(a, 'copy:scout'),
   'copy:arm': (a) => { a = obj(a, 'copy:arm'); return { budgetSol: num(a.budgetSol, 'budgetSol', { min: 0.005, max: 10 }), maxTrades: num(a.maxTrades, 'maxTrades', { min: 1, max: 50, int: true }) }; },
   'copy:sell': (a) => { a = obj(a, 'copy:sell'); return { id: str(a.id, 'id', { max: 64, re: /^[0-9a-f-]{36}$/ }) }; },
   'copy:flatten': (a) => { a = obj(a, 'copy:flatten'); return { env: oneOf(a.env, 'env', ['paper', 'live']) }; },
-  'copy:wallet': (a) => { a = obj(a, 'copy:wallet'); return { action: oneOf(a.action, 'action', ['add', 'remove', 'toggle']), address: str(a.address, 'address', { max: 44, re: /^[1-9A-HJ-NP-Za-km-z]{32,44}$/ }), label: a.label == null || a.label === '' ? '' : str(a.label, 'label', { max: 32 }) }; },
-  'copy:evaluate': (a) => { a = obj(a, 'copy:evaluate'); return { address: str(a.address, 'address', { max: 44, re: /^[1-9A-HJ-NP-Za-km-z]{32,44}$/ }) }; },
+  'copy:wallet': (a) => { a = obj(a, 'copy:wallet'); return { action: oneOf(a.action, 'action', ['add', 'remove', 'toggle']), address: str(a.address, 'address', { max: 300, re: /^[\x21-\x7e]+$/ }), label: a.label == null || a.label === '' ? '' : str(a.label, 'label', { max: 32 }) }; },
+  'copy:evaluate': (a) => { a = obj(a, 'copy:evaluate'); return { address: str(a.address, 'address', { max: 300, re: /^[\x21-\x7e]+$/ }) }; },
   'copy:config': (a) => {
     a = obj(a, 'copy:config');
-    const NUM = { sizeSol: [0.005, 1], tpPct: [5, 2000], slPct: [3, 90], partialPct: [0, 100], trailPct: [5, 80], maxOpen: [1, 5], maxAgeSec: [10, 600], slippageBps: [50, 2500], maxTop10Pct: [10, 100], maxRoundTripLossPct: [1, 30], maxImpactPct: [0.5, 20], pollSec: [2, 30], maxAuto: [1, 15], minLeaderSol: [0.01, 50], rpcPerMin: [30, 600] };
+    const NUM = { sizeSol: [0.005, 1], tpPct: [5, 2000], slPct: [3, 90], partialPct: [0, 100], trailPct: [5, 80], maxOpen: [1, 5], maxAgeSec: [10, 600], slippageBps: [50, 2500], maxTop10Pct: [10, 100], maxRoundTripLossPct: [1, 30], maxImpactPct: [0.5, 20], pollSec: [2, 30], minLeaderSol: [0.01, 50] };
     const out = {};
     for (const [k, v] of Object.entries(a)) {
       if (NUM[k]) out[k] = num(v, k, { min: NUM[k][0], max: NUM[k][1] });
-      else if (['enabled', 'requireMintRevoked', 'requireFreezeRevoked', 'autoCopy', 'scout'].includes(k)) { if (typeof v !== 'boolean') fail(`${k} must be true or false`); out[k] = v; }
+      else if (['enabled', 'requireMintRevoked', 'requireFreezeRevoked'].includes(k)) { if (typeof v !== 'boolean') fail(`${k} must be true or false`); out[k] = v; }
       else if (k === 'env') out.env = oneOf(v, 'env', ['paper', 'live']);
       else fail(`copy:config: unknown setting ${String(k).slice(0, 30)}`);   // wallets change through copy:wallet only
     }
@@ -1030,7 +1029,7 @@ function runApp({ app, BrowserWindow, ipcMain, shell, safeStorage, Tray, Menu, N
       const c = st && st.cfg ? st.cfg : {};
       const who = st && Array.isArray(st.watched) ? st.watched.map((w) => w.label).join(', ').slice(0, 300) : 'unknown';
       if (!(await confirmLive(`ARM the copy desk with real SOL: up to ${arg.maxTrades} buys, ${arg.budgetSol} SOL in total`,
-        `Whenever one of these wallets buys a token: ${who || 'none yet'}\nthe desk buys it too with ${c.sizeSol == null ? '?' : c.sizeSol} SOL from your hot wallet, with no further click, after the safety checks pass. When the wallet sells, the desk sells the same share; take profit ${c.tpPct == null ? '?' : c.tpPct}%, stop loss ${c.slPct == null ? '?' : c.slPct}% stay on as a backstop.${c.autoCopy ? ' Wallets the scout promotes are added automatically while armed.' : ''} You always buy after the wallet, at a worse price, and a copied wallet may sell into its followers. The session ends after 12 hours, when the budget or trade count is used, on restart or with the kill switch.`)))
+        `Whenever one of these wallets buys a token: ${who || 'none yet'}\nthe desk buys it too with ${c.sizeSol == null ? '?' : c.sizeSol} SOL from your hot wallet, with no further click, after the safety checks pass. When the wallet sells, the desk sells the same share; take profit ${c.tpPct == null ? '?' : c.tpPct}%, stop loss ${c.slPct == null ? '?' : c.slPct}% stay on as a backstop. You always buy after the wallet, at a worse price, and a copied wallet may sell into its followers. The session ends after 12 hours, when the budget or trade count is used, on restart or with the kill switch.`)))
         return { ok: false, reason: 'cancelled: not confirmed in the AXIOM confirmation dialog' };
     }
     if (ch === 'meme:config' && (arg.env === 'live' || arg.liveAuthorized === true) && !(await confirmLive(arg.env === 'live' ? 'switch the memecoin desk to LIVE trading' : 'authorize live memecoin trading', arg.env === 'live' ? 'Entries still need your approval one by one; exits run automatically. Real SOL from your hot wallet is at risk.' : 'This alone sends no order. Live still needs the paper track record, a cap, a funded wallet and the swap self-test.'))) return { ok: false, reason: 'cancelled: not confirmed in the AXIOM confirmation dialog' };

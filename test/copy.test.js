@@ -1,12 +1,13 @@
-// Copy desk + wallet scout: swap parsing from chain data, round trips and the copier-return score
-// gates, settings clamps, the watcher (starts from now, never acts on history; an RPC error is not
-// evidence), copied buys and mirrored sells, demotion of losing auto wallets, person-only controls,
-// the live gate inherited from the sniper, and main's validation of the copy channels.
+// Copy desk: swap parsing from chain data, round trips and the copier-return score, pasted addresses and
+// links, settings clamps, the live stream (subscribe per wallet, reconnect) and the backup poll (start
+// from now, never act on history; an RPC error is not evidence; no double handling), copied buys and
+// mirrored sells, person-only controls, the live gate inherited from the sniper, and main's validation.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { parseSwap, roundTrips, copyReturn, scoreWallet, Limiter, GATES } = require('../engine/solana/wallets');
-const { CopyDesk, copyClamp, DEFAULTS, DEMOTE } = require('../engine/solana/copy');
+const { parseSwap, roundTrips, copyReturn, scoreWallet, extractAddress, GATES } = require('../engine/solana/wallets');
+const { CopyDesk, copyClamp, DEFAULTS, MAX_WALLETS } = require('../engine/solana/copy');
+const { WalletStream, wsUrlFrom } = require('../engine/solana/stream');
 const { HARD_CAP_SOL } = require('../engine/solana/livegate');
 const { SOL_MINT, USDC_MINT } = require('../engine/solana/data');
 const { memStore } = require('./harness/solana-mock');
@@ -91,23 +92,58 @@ test('scoreWallet: a profitable, early, copyable wallet passes; each failing tra
   const loser = history({ ret: 0.2, lossRet: -0.6 }); assert.equal(scoreWallet(loser.swaps, loser.createdAt, loser.now).pass, false);
 });
 
-test('Limiter: never more than perMin calls inside a minute', async () => {
-  let t = 0; const L = new Limiter(3, () => t);
-  const slept = [];
-  for (let i = 0; i < 3; i++) await L.take(async () => {});
-  await L.take(async (ms) => { slept.push(ms); t += ms; });
-  assert.ok(slept.length >= 1 && slept[0] > 0);
+test('extractAddress: bare addresses and profile links work; usernames and multi-address text are refused with a reason', () => {
+  assert.equal(extractAddress(LEADER).address, LEADER);
+  assert.equal(extractAddress(`https://gmgn.ai/sol/address/${LEADER}`).address, LEADER);
+  assert.equal(extractAddress(`https://solscan.io/account/${LEADER}?cluster=mainnet`).address, LEADER);
+  assert.equal(extractAddress(`  ${LEADER}\n`).address, LEADER);
+  assert.match(extractAddress('@cupsey').error, /username/);
+  assert.match(extractAddress('https://axiom.trade/@trader').error, /wallet address/);
+  assert.match(extractAddress(`${LEADER} ${LEADER2}`).error, /more than one/);
+  assert.match(extractAddress('').error, /paste/);
 });
 
-test('copyClamp: sizes clamped to the hard cap, wallets validated, unknown keys and channels rejected', () => {
-  const { cfg, rejected } = copyClamp({}, { sizeSol: 99, maxAuto: 99, rpcPerMin: 1, wallets: [{ address: LEADER, label: 'a<b>' }, { address: 'nope' }, { address: LEADER }], bogus: 1, channels: [{ id: '1' }] });
-  assert.equal(cfg.sizeSol, HARD_CAP_SOL); assert.equal(cfg.maxAuto, 15); assert.equal(cfg.rpcPerMin, 30);
-  assert.equal(cfg.wallets.length, 1); assert.equal(cfg.wallets[0].label, 'ab');
+test('copyClamp: sizes clamped to the hard cap, wallets validated (links accepted), retired and unknown keys dropped', () => {
+  const { cfg, rejected } = copyClamp({ autoCopy: true, maxAuto: 8, scout: true }, { sizeSol: 99, wallets: [{ address: `https://gmgn.ai/sol/address/${LEADER}`, label: 'a<b>' }, { address: 'nope' }, { address: LEADER }], bogus: 1, channels: [{ id: '1' }] });
+  assert.equal(cfg.sizeSol, HARD_CAP_SOL);
+  assert.equal(cfg.wallets.length, 1); assert.equal(cfg.wallets[0].address, LEADER); assert.equal(cfg.wallets[0].label, 'ab');
+  assert.ok(Number.isFinite(cfg.wallets[0].since));
   assert.ok(rejected.some((r) => /not a Solana address/.test(r))); assert.ok(rejected.some((r) => /bogus/.test(r)));
-  assert.equal(cfg.channels, undefined);
+  for (const k of ['autoCopy', 'maxAuto', 'scout', 'rpcPerMin']) assert.equal(k in cfg, false, `${k} retired`);
   assert.equal(copyClamp({}, {}).cfg.sizeSol, DEFAULTS.sizeSol);
   assert.equal(DEFAULTS.sizeSol, 0.25, 'owner chose 0.25 SOL per copied trade');
-  assert.equal(DEFAULTS.env, 'paper');
+  assert.equal(DEFAULTS.env, 'paper'); assert.equal(DEFAULTS.pollSec, 2);
+  assert.equal(copyClamp({}, { wallets: Array(MAX_WALLETS + 1).fill({ address: LEADER }) }).rejected.length, 1);
+});
+
+class FakeWS {
+  constructor(url) { this.url = url; this.sent = []; FakeWS.last = this; setImmediate(() => this.onopen && this.onopen()); }
+  send(t) { this.sent.push(JSON.parse(t)); }
+  close() { if (this.onclose) this.onclose(); }
+  reply(id, result) { this.onmessage({ data: JSON.stringify({ jsonrpc: '2.0', id, result }) }); }
+  notify(sub, signature, err = null) { this.onmessage({ data: JSON.stringify({ jsonrpc: '2.0', method: 'logsNotification', params: { subscription: sub, result: { value: { signature, err } } } }) }); }
+}
+
+test('stream: one logsSubscribe per wallet (mentions takes a single address), notifications routed, failed txs ignored, resubscribes after reconnect', async () => {
+  assert.equal(wsUrlFrom('https://mainnet.helius-rpc.com/?api-key=k'), 'wss://mainnet.helius-rpc.com/?api-key=k');
+  assert.equal(wsUrlFrom(''), null);
+  const got = [];
+  const S = new WalletStream({ url: () => 'https://rpc.example/?api-key=k', onSig: (a, s) => got.push([a, s]), WS: FakeWS });
+  S.set([LEADER, LEADER2]); S.start();
+  await new Promise((r) => setImmediate(r));
+  const ws = FakeWS.last;
+  assert.equal(ws.url, 'wss://rpc.example/?api-key=k');
+  const subs = ws.sent.filter((m) => m.method === 'logsSubscribe');
+  assert.equal(subs.length, 2); assert.deepEqual(subs.map((m) => m.params[0].mentions.length), [1, 1]);
+  ws.reply(subs[0].id, 11); ws.reply(subs[1].id, 12);
+  ws.notify(12, 'sigB'); ws.notify(11, 'sigA', { InstructionError: [] }); ws.notify(99, 'sigX');
+  assert.deepEqual(got, [[LEADER2, 'sigB']]);
+  S.set([LEADER]);
+  assert.ok(ws.sent.some((m) => m.method === 'logsUnsubscribe' && m.params[0] === 12));
+  assert.equal(S.status().subscribed, 1);
+  ws.close();
+  assert.equal(S.status().connected, false);
+  S.stop();
 });
 
 // ------------------------------------------------------------------ desk rig
@@ -135,43 +171,59 @@ function fakeData() {
   D.push = (addr, tx) => { const sig = tx.transaction.signatures[0]; D.txs.set(sig, tx); D.sigs.set(addr, [{ signature: sig, blockTime: tx.blockTime, err: null }, ...(D.sigs.get(addr) || [])]); return sig; };
   return D;
 }
-function fakeScout(promoted = []) {
-  return { promoted: () => promoted, busy: false, async cycle() {}, status: () => ({ promoted }), wallets: {}, async evaluate() { return null; }, save() {} };
-}
-function rig({ cfg = {}, promoted = [], liveAllowed = true } = {}) {
+function fakeStream() { return { set(a) { this.watching = a; }, start() {}, stop() {}, status() { return { connected: true, subscribed: 0, watching: 0 }; } }; }
+function rig({ cfg = {}, liveAllowed = true } = {}) {
   const R = { audits: [], alerts: [] };
   R.data = fakeData();
   R.desk = { data: R.data, wallet: { address: 'Wa11et' }, walletLamports: 5_000_000_000n, adapter: { ready: true, t: Date.now() }, books: { live: { open: () => [] } }, async refreshWallet() {} };
-  R.c = new CopyDesk({ store: memStore(), desk: R.desk, killed: () => false, emit: (t, d) => { if (t === 'alert') R.alerts.push(d); }, audit: (w, d) => R.audits.push([w, d]), scout: fakeScout(promoted), liveAllowed });
+  R.c = new CopyDesk({ store: memStore(), desk: R.desk, killed: () => false, emit: (t, d) => { if (t === 'alert') R.alerts.push(d); }, audit: (w, d) => R.audits.push([w, d]), stream: fakeStream(), sleep: async () => {}, liveAllowed });
   R.c.configure({ enabled: true, wallets: [{ address: LEADER, label: 'Alpha' }], ...cfg });
   return R;
 }
 
-test('watcher: the first poll only sets a cursor (never acts on history); new buys are copied with OUR size', async () => {
+test('poll: trades from before the trader was added are never copied; new buys are copied with OUR size', async () => {
   const R = rig();
   R.data.push(LEADER, buyTx({ sol: 3, t: Date.now() - 60e3 }));
-  await R.c.watch();
+  await R.c.poll();
   assert.equal(R.c.positions.length, 0, 'history is not copied');
   R.data.push(LEADER, buyTx({ sol: 3 }));
-  await R.c.watch();
+  await R.c.poll();
   assert.equal(R.c.positions.length, 1);
   const p = R.c.positions[0];
   assert.equal(p.leader, LEADER); assert.equal(p.env, 'paper'); assert.equal(p.channel, 'Alpha');
   assert.ok(p.cost >= 250_000_000n && p.cost < 260_000_000n, 'bought our 0.25 SOL, not the leader\'s 3 SOL');
-  assert.ok(R.audits.length >= 1);
+  await R.c.poll();
+  assert.equal(R.c.positions.length, 1, 'the same signature is never handled twice');
 });
 
-test('watcher: an RPC error or a node that has not caught up is not evidence: nothing is bought or sold, the poll retries', async () => {
+test('stream then poll: a tx the node has not served yet is retried; an RPC error is not evidence; nothing is handled twice', async () => {
   const R = rig();
-  R.data.push(LEADER, buyTx({ t: Date.now() - 60e3 }));
-  await R.c.watch();
   const sig = R.data.push(LEADER, buyTx({}));
-  R.data.fail = true; await R.c.watch();
-  assert.equal(R.c.positions.length, 0); assert.match(R.c.watchErr, /429/);
-  R.data.fail = false; R.data.nullTx.add(sig); await R.c.watch();
-  assert.equal(R.c.positions.length, 0, 'tx not available yet');
-  R.data.nullTx.delete(sig); await R.c.watch();
-  assert.equal(R.c.positions.length, 1, 'retried from the same signature');
+  R.data.nullTx.add(sig);
+  assert.equal(await R.c.handle(LEADER, sig, 'stream'), 'RETRY', 'still missing after the short retries');
+  assert.equal(R.c.positions.length, 0);
+  R.data.nullTx.delete(sig);
+  R.data.fail = true; await R.c.poll(); assert.match(R.c.watchErr, /429/); assert.equal(R.c.positions.length, 0);
+  R.data.fail = false; await R.c.poll();
+  assert.equal(R.c.positions.length, 1, 'picked up by the backup poll');
+  assert.equal(await R.c.handle(LEADER, sig, 'stream'), 'DONE');
+  // Stream events run one at a time, in order: a buy and its sell arriving together are not reordered.
+  const R2 = rig();
+  const b = R2.data.push(LEADER, buyTx({ tokens: 1000n }));
+  const s2 = R2.data.push(LEADER, sellTx({ pre: 1000n, tokens: 1000n }));
+  await Promise.all([R2.c.enqueue(LEADER, b, 'stream'), R2.c.enqueue(LEADER, s2, 'stream')]);
+  assert.equal(R2.c.positions.length, 0); assert.equal(R2.c.closed[0].exitReason, 'LEADER_SOLD');
+});
+
+test('pausing then resuming a trader starts from now; removed or paused traders are not acted on', async () => {
+  const R = rig();
+  R.c.setWallet({ action: 'toggle', address: LEADER });
+  const sig = R.data.push(LEADER, buyTx({}));
+  assert.equal(await R.c.handle(LEADER, sig, 'stream'), 'NOT_WATCHED');
+  R.c.now = () => Date.now() + 5000;
+  R.c.setWallet({ action: 'toggle', address: LEADER });
+  await R.c.poll();
+  assert.equal(R.c.positions.length, 0, 'the buy made while paused is not copied');
 });
 
 test('copy rules: small test buys, stale signals, a token already held or copied, desk off and kill switch are skipped', async () => {
@@ -204,15 +256,6 @@ test('mirror: the leader selling 40% sells 40% of ours; selling everything close
   assert.equal(await R.c.mirrorSell({ address: LEADER2 }, { mint: MINT, tokens: 1n, preTokens: 1n }, {}), 'NOT_HELD');
 });
 
-test('auto wallets: promoted wallets are watched after yours; a wallet whose copies lose is dropped (manual ones never)', () => {
-  const R = rig({ promoted: [{ address: LEADER2, score: 50, stats: {} }] });
-  assert.deepEqual(R.c.watched().map((w) => w.source), ['manual', 'auto']);
-  for (let i = 0; i < DEMOTE.minTrades; i++) R.c.closed.push({ id: `c${i}`, leader: LEADER2, pnlSol: -0.01, env: 'paper' }, { id: `d${i}`, leader: LEADER, pnlSol: -0.01, env: 'paper' });
-  assert.deepEqual(R.c.watched().map((w) => w.address), [LEADER], 'auto wallet dropped, manual kept');
-  R.c.configure({ autoCopy: false });
-  assert.equal(R.c.watched().length, 1);
-});
-
 test('person-only controls and the live gate (inherited from the sniper)', async () => {
   const R = rig();
   assert.equal(R.c.configure({ sizeSol: 1 }, 'agent').ok, false);
@@ -232,10 +275,10 @@ test('person-only controls and the live gate (inherited from the sniper)', async
   assert.equal((await H.c.arm({ budgetSol: 1, maxTrades: 2 })).ok, false, 'the headless runner can never arm');
 });
 
-test('status: copy desk carries leaders, wallets and scout state; store keys do not collide with the sniper', async () => {
+test('status: copy desk carries traders and stream state; store keys do not collide with the sniper', async () => {
   const R = rig();
   const s = R.c.status();
-  assert.equal(s.cfg.sizeSol, 0.25); assert.ok(Array.isArray(s.watched)); assert.ok(Array.isArray(s.wallets)); assert.ok(s.scout);
+  assert.equal(s.cfg.sizeSol, 0.25); assert.ok(Array.isArray(s.watched)); assert.ok(Array.isArray(s.wallets)); assert.ok(s.stream); assert.equal(s.scout, undefined);
   R.c.flush();
   assert.ok(R.c.store.load('copy', null)); assert.equal(R.c.store.load('snipe', null), null);
 });
@@ -244,8 +287,11 @@ test('main validates the copy channels (wallet lists only change through copy:wa
   const v = (ch, arg) => validateInvoke({ ch, arg });
   assert.equal(v('copy:config', { wallets: [] }).ok, false);
   assert.equal(v('copy:config', { sizeSol: 5 }).ok, false);
-  assert.deepEqual(v('copy:config', { autoCopy: false, maxAuto: 3 }).arg, { autoCopy: false, maxAuto: 3 });
-  assert.equal(v('copy:wallet', { action: 'add', address: 'not-an-address' }).ok, false);
+  assert.deepEqual(v('copy:config', { minLeaderSol: 0.5, pollSec: 2 }).arg, { minLeaderSol: 0.5, pollSec: 2 });
+  assert.equal(v('copy:config', { autoCopy: true }).ok, false, 'auto-copy setting retired');
+  assert.equal(v('copy:wallet', { action: 'add', address: 'has spaces in it' }).ok, false);
+  assert.equal(v('copy:wallet', { action: 'add', address: `https://gmgn.ai/sol/address/${LEADER}` }).ok, true, 'links pass main; the engine extracts the address');
+  assert.equal(v('copy:scout', undefined).ok, false, 'the auto scout is gone');
   assert.equal(v('copy:wallet', { action: 'nuke', address: LEADER }).ok, false);
   assert.equal(v('copy:wallet', { action: 'add', address: LEADER, label: 'A' }).arg.address, LEADER);
   assert.equal(v('copy:wallet', { action: 'toggle', address: LEADER }).ok, true, 'no label: pause/remove send none');
